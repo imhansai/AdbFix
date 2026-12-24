@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ADB 5555 持久化</string>
+    <string name="app_name">adb修复</string>
     <string name="main_subtitle">开机自动监听 tcp:5555 并重启 adbd</string>
     <string name="status_running">正在执行…</string>
     <string name="status_success">配置完成：%1$d / %2$d 条成功</string>

@@ -1,4 +1,4 @@
-# AdbFix — ADB 5555 持久化 + Root 说明（星越L 25款 / 银河OS / ECARX 8155）
+# AdbFix（adb修复）— ADB 5555 持久化 + Root 说明（星越L 25款 / 银河OS / ECARX 8155）
 
 > 适用：2025 款星越L（`KX11_A2`，`<设备序列号>`，Android 11 / SDK 30，`ecarx-userdebug 11`）。
 > 本文是 ADB / 5555 / root 的唯一说明文档；2026-12-16 实车验证。
@@ -113,7 +113,7 @@ adb shell am broadcast -a biz.sixone.adbfix.action.APPLY
 - 开机约 1 分钟后：`adb devices -l` 应同时出现 USB 序列号设备和 `车机IP:5555`；`adb connect <车机IP>:5555` 可用。
 - 车机上：`ss -ltn | grep :5555` 应看到 `*:5555`；SmartCabin 状态页显示 **端口开放**。
 - `ss -tnp | grep :5555` 应能看到 MapService（`hud_runtime_v2`）已连接 `127.0.0.1:5555`。
-- 应用界面：打开 `ADB 5555 持久化` 会立即执行一次，并逐条显示属性名、值与结果（`成功` / `失败` / `超时` / `已跳过`；原始返回码 `rc=` 与命令输出只写入日志供排查），下方的“执行后自检”会显示端口 5555 是否已监听、两条关键属性回读是否一致；页面底部“环境诊断”卡片显示 `SELinux 模式`、`ro.debuggable`、`ro.build.type` 与 Android 版本（绿色为满足前提、红色为不满足，此时卡片下方给出告警，例如 OTA 后 SELinux 变回 Enforcing）；可点“立即执行”重跑；开机触发的结果同样写入日志文件 `/data/data/biz.sixone.adbfix/files/adbfix.log`（可 `adb shell su 0 cat ...` 查看）；logcat 标签 `AdbFix`。
+- 应用界面：打开 `adb修复` 会立即执行一次，并逐条显示属性名、值与结果（`成功` / `失败` / `超时` / `已跳过`；原始返回码 `rc=` 与命令输出只写入日志供排查），下方的“执行后自检”会显示端口 5555 是否已监听、两条关键属性回读是否一致；页面底部“环境诊断”卡片显示 `SELinux 模式`、`ro.debuggable`、`ro.build.type` 与 Android 版本（绿色为满足前提、红色为不满足，此时卡片下方给出告警，例如 OTA 后 SELinux 变回 Enforcing）；可点“立即执行”重跑；开机触发的结果同样写入日志文件 `/data/data/biz.sixone.adbfix/files/adbfix.log`（可 `adb shell su 0 cat ...` 查看）；logcat 标签 `AdbFix`。
 
 ## Root / su 与安全边界（实车结论）
 - **`adb root` 是临时 root**：成功后会重启 adbd 为 root，但**重启车机即失效**，且不会生成 `su`。
