@@ -29,6 +29,9 @@ object AdbFix {
     /** 一条系统属性写入，按 name=value 表示。 */
     data class Property(val name: String, val value: String)
 
+    /** 单条命令对用户展示的结果分类；原始返回码只留在日志里供排查。 */
+    enum class PropertyStatus { Success, Failed, Timeout, Skipped }
+
     /** 单条属性的执行结果。 */
     data class PropertyResult(
         val property: Property,
@@ -36,6 +39,15 @@ object AdbFix {
         val output: String = "",
     ) {
         val succeeded: Boolean get() = exitCode == 0
+
+        /** 由返回码与引擎写入的失败说明推导出的人读状态。 */
+        val status: PropertyStatus
+            get() = when {
+                succeeded -> PropertyStatus.Success
+                output.startsWith("skipped:") -> PropertyStatus.Skipped
+                output.startsWith("timeout") -> PropertyStatus.Timeout
+                else -> PropertyStatus.Failed
+            }
     }
 
     /** 执行后回读的一条关键属性。 */
@@ -120,6 +132,9 @@ object AdbFix {
             log = { line -> log(app, line) },
         ).apply()
     }
+
+    /** 读取车机环境诊断信息（SELinux 模式、ro.debuggable 等）；阻塞调用，需放在 IO 线程。 */
+    fun probeEnvironment(): EnvironmentInfo = EnvironmentProbe(ProcessCommandRunner()).probe()
 
     @Synchronized
     private fun log(context: Context, line: String) {

@@ -33,6 +33,30 @@ class AdbFixTest {
     }
 
     @Test
+    fun `property status maps exit code and output to user-facing categories`() {
+        val prop = AdbFix.PROPERTIES.first()
+        assertEquals(AdbFix.PropertyStatus.Success, AdbFix.PropertyResult(prop, exitCode = 0).status)
+        assertEquals(AdbFix.PropertyStatus.Failed, AdbFix.PropertyResult(prop, 1, "Failed to set property").status)
+        assertEquals(AdbFix.PropertyStatus.Failed, AdbFix.PropertyResult(prop, -1).status)
+        assertEquals(
+            AdbFix.PropertyStatus.Timeout,
+            AdbFix.PropertyResult(prop, -1, "timeout after 2000ms").status,
+        )
+        assertEquals(
+            AdbFix.PropertyStatus.Timeout,
+            AdbFix.PropertyResult(prop, -1, "timeout after 1500ms out=partial").status,
+        )
+        assertEquals(
+            AdbFix.PropertyStatus.Skipped,
+            AdbFix.PropertyResult(prop, -1, "skipped: total timeout 4000ms exceeded").status,
+        )
+        assertEquals(
+            AdbFix.PropertyStatus.Failed,
+            AdbFix.PropertyResult(prop, -1, "java.lang.IllegalStateException: boom").status,
+        )
+    }
+
+    @Test
     fun `verified properties are part of property list with same values`() {
         AdbFix.VERIFIED_PROPERTIES.forEach { check ->
             assertTrue(check.name, check in AdbFix.PROPERTIES)

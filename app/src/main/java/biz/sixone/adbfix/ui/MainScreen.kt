@@ -37,17 +37,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import biz.sixone.adbfix.AdbFix
+import biz.sixone.adbfix.EnvironmentInfo
 import biz.sixone.adbfix.R
 
 @Composable
 fun MainScreen(viewModel: MainViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    MainContent(state = state, onApply = viewModel::apply)
+    val environment by viewModel.environment.collectAsStateWithLifecycle()
+    MainContent(state = state, environment = environment, onApply = viewModel::apply)
 }
 
 @Composable
 fun MainContent(
     state: MainUiState,
+    environment: EnvironmentInfo?,
     onApply: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -88,8 +91,92 @@ fun MainContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(20.dp))
+                DiagnosticsCard(environment)
             }
         }
+    }
+}
+
+@Composable
+private fun DiagnosticsCard(environment: EnvironmentInfo?) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.diagnostics_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            if (environment == null) {
+                Text(
+                    text = stringResource(R.string.diagnostics_loading),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return@Column
+            }
+            val unknown = stringResource(R.string.diag_unknown)
+            DiagnosticRow(
+                label = stringResource(R.string.diag_selinux),
+                value = environment.selinuxMode.ifEmpty { unknown },
+                ok = environment.isPermissive,
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_debuggable),
+                value = environment.debugBuild.ifEmpty { unknown },
+                ok = environment.isDebuggable,
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_build_type),
+                value = environment.buildType.ifEmpty { unknown },
+                ok = null,
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_android),
+                value = environment.androidRelease.ifEmpty { unknown },
+                ok = null,
+            )
+            if (environment.isPermissive == false || environment.isDebuggable == false) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.diagnostics_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticRow(label: String, value: String, ok: Boolean?) {
+    val color = when (ok) {
+        true -> successColor()
+        false -> MaterialTheme.colorScheme.error
+        null -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(color, CircleShape))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            color = color,
+        )
     }
 }
 
@@ -162,9 +249,15 @@ private fun VerificationSection(verification: AdbFix.Verification) {
 
 @Composable
 private fun PropertyRow(item: AdbFix.PropertyResult) {
+    val statusText = when (item.status) {
+        AdbFix.PropertyStatus.Success -> stringResource(R.string.prop_status_ok)
+        AdbFix.PropertyStatus.Failed -> stringResource(R.string.prop_status_failed)
+        AdbFix.PropertyStatus.Timeout -> stringResource(R.string.prop_status_timeout)
+        AdbFix.PropertyStatus.Skipped -> stringResource(R.string.prop_status_skipped)
+    }
     ResultRow(
         text = "${item.property.name}=${item.property.value}",
-        trailing = "rc=${item.exitCode}",
+        trailing = statusText,
         passed = item.succeeded,
     )
 }
@@ -228,6 +321,12 @@ private fun MainContentPreview() {
                         checks = AdbFix.VERIFIED_PROPERTIES.map { AdbFix.PropCheck(it, it.value) },
                     ),
                 ),
+            ),
+            environment = EnvironmentInfo(
+                selinuxMode = "Permissive",
+                debugBuild = "1",
+                buildType = "userdebug",
+                androidRelease = "11",
             ),
             onApply = {},
         )

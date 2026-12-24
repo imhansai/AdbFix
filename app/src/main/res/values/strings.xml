@@ -13,6 +13,18 @@
     <string name="verify_prop_ok">一致</string>
     <string name="verify_prop_mismatch">实际值：%1$s</string>
     <string name="verify_prop_empty">（空）</string>
+    <string name="prop_status_ok">成功</string>
+    <string name="prop_status_failed">失败</string>
+    <string name="prop_status_timeout">超时</string>
+    <string name="prop_status_skipped">已跳过</string>
     <string name="action_apply">立即执行</string>
     <string name="footer_uninstall">如不需要：卸载本应用即可</string>
+    <string name="diagnostics_title">环境诊断</string>
+    <string name="diagnostics_loading">正在读取…</string>
+    <string name="diag_selinux">SELinux 模式</string>
+    <string name="diag_debuggable">ro.debuggable</string>
+    <string name="diag_build_type">ro.build.type</string>
+    <string name="diag_android">Android 版本</string>
+    <string name="diag_unknown">未知</string>
+    <string name="diagnostics_warning">当前环境不满足前提：需要 SELinux Permissive 且 ro.debuggable=1，否则 setprop / 重启 adbd 可能被拒绝，本应用无法生效。</string>
 </resources>
