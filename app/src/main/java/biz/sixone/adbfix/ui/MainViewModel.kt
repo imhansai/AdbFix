@@ -27,7 +27,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val environment: StateFlow<EnvironmentInfo?> = _environment.asStateFlow()
 
     init {
-        // 与原实现一致：打开界面即执行一次配置。
+        // 打开界面即执行一次配置。
         apply()
     }
 

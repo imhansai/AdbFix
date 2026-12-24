@@ -72,6 +72,7 @@ class AdbFixEngineTest {
 
         assertTrue(result.commandsSucceeded)
         assertTrue(result.succeeded)
+        assertTrue(result.results.all { it.status == AdbFix.PropertyStatus.Success })
         assertTrue(result.verification.listening)
         assertEquals(1, result.verification.attempts)
         assertEquals(800L, result.verification.elapsedMs)
@@ -82,10 +83,10 @@ class AdbFixEngineTest {
     }
 
     @Test
-    fun `runner failure for one property does not stop the rest`() {
+    fun `runner timeout for one property does not stop the rest`() {
         val h = Harness(setprop = { property, _ ->
             if (property.name == "persist.adb.tcpip") {
-                ExecOutcome(-1, "timeout after 2000ms")
+                ExecOutcome(-1, "timeout after 2000ms", timedOut = true)
             } else {
                 ExecOutcome(0, "")
             }
@@ -98,10 +99,28 @@ class AdbFixEngineTest {
         assertFalse(result.succeeded)
         val failed = result.results.first { it.property.name == "persist.adb.tcpip" }
         assertEquals(-1, failed.exitCode)
+        assertEquals(AdbFix.PropertyStatus.Timeout, failed.status)
         assertTrue(failed.output.contains("timeout"))
         assertTrue(result.results.filter { it.property.name != "persist.adb.tcpip" }.all { it.succeeded })
         // 自检通过也不能抵消命令失败。
         assertTrue(result.verification.passed)
+    }
+
+    @Test
+    fun `non-zero exit code is classified as failed`() {
+        val h = Harness(setprop = { property, _ ->
+            if (property.name == "persist.adb.tcp.port") {
+                ExecOutcome(1, "Failed to set property")
+            } else {
+                ExecOutcome(0, "")
+            }
+        })
+        val result = h.engine.apply()
+
+        val failed = result.results.first { !it.succeeded }
+        assertEquals(1, failed.exitCode)
+        assertEquals(AdbFix.PropertyStatus.Failed, failed.status)
+        assertTrue(result.results.filter { it.succeeded }.all { it.status == AdbFix.PropertyStatus.Success })
     }
 
     @Test
@@ -114,6 +133,7 @@ class AdbFixEngineTest {
         val failed = result.results.last()
         assertEquals("ctl.restart", failed.property.name)
         assertEquals(-1, failed.exitCode)
+        assertEquals(AdbFix.PropertyStatus.Failed, failed.status)
         assertTrue(failed.output.contains("boom"))
         assertFalse(result.commandsSucceeded)
         assertTrue(h.logs.any { it.contains("ctl.restart error") && it.contains("boom") })
@@ -135,6 +155,7 @@ class AdbFixEngineTest {
         assertEquals(10, skipped.size)
         skipped.forEach {
             assertEquals(-1, it.exitCode)
+            assertEquals(AdbFix.PropertyStatus.Skipped, it.status)
             assertEquals("skipped: total timeout 4000ms exceeded", it.output)
         }
         assertFalse(result.commandsSucceeded)
@@ -234,6 +255,7 @@ class AdbFixEngineTest {
         val outcome = ProcessCommandRunner().run(listOf("/bin/echo", "hello"), 5_000L)
         assertEquals(0, outcome.exitCode)
         assertEquals("hello", outcome.output)
+        assertFalse(outcome.timedOut)
     }
 
     @Test
@@ -241,6 +263,7 @@ class AdbFixEngineTest {
         val outcome = ProcessCommandRunner().run(listOf("/bin/sh", "-c", "echo oops >&2; exit 3"), 5_000L)
         assertEquals(3, outcome.exitCode)
         assertEquals("oops", outcome.output)
+        assertFalse(outcome.timedOut)
     }
 
     @Test
@@ -250,6 +273,7 @@ class AdbFixEngineTest {
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
 
         assertEquals(-1, outcome.exitCode)
+        assertTrue(outcome.timedOut)
         assertTrue(outcome.output.contains("timeout after 100ms"))
         assertTrue("elapsed=${elapsedMs}ms", elapsedMs < 3_000L)
     }

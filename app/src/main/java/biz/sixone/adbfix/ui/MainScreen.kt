@@ -159,25 +159,7 @@ private fun DiagnosticRow(label: String, value: String, ok: Boolean?) {
         false -> MaterialTheme.colorScheme.error
         null -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(8.dp).background(color, CircleShape))
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = FontFamily.Monospace,
-            color = color,
-        )
-    }
+    StatusLine(label, value, color)
 }
 
 @Composable
@@ -280,7 +262,12 @@ private fun CheckRow(check: AdbFix.PropCheck) {
 
 @Composable
 private fun ResultRow(text: String, trailing: String, passed: Boolean) {
-    val color = if (passed) successColor() else MaterialTheme.colorScheme.error
+    StatusLine(text, trailing, if (passed) successColor() else MaterialTheme.colorScheme.error)
+}
+
+/** 一行“左侧标签 + 右侧状态”，圆点与状态文字同色。 */
+@Composable
+private fun StatusLine(text: String, trailing: String, color: Color) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -305,7 +292,7 @@ private fun ResultRow(text: String, trailing: String, passed: Boolean) {
 @Composable
 private fun successColor(): Color = if (isSystemInDarkTheme()) Color(0xFF81C995) else Color(0xFF1E8E3E)
 
-@Preview(showBackground = true, widthDp = 800, heightDp = 480)
+@Preview(showBackground = true, widthDp = 800, heightDp = 900)
 @Composable
 private fun MainContentPreview() {
     AdbFixTheme(dynamicColor = false) {
@@ -313,7 +300,9 @@ private fun MainContentPreview() {
             state = MainUiState.Finished(
                 AdbFix.Result(
                     timestamp = "2026-12-24 15:30:00",
-                    results = AdbFix.PROPERTIES.map { AdbFix.PropertyResult(it, exitCode = 0) },
+                    results = AdbFix.PROPERTIES.map {
+                        AdbFix.PropertyResult(it, exitCode = 0, status = AdbFix.PropertyStatus.Success)
+                    },
                     verification = AdbFix.Verification(
                         listening = true,
                         attempts = 2,

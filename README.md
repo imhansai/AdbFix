@@ -46,7 +46,7 @@
 │       │   │   ├── MainActivity.kt    # 单 Activity 入口
 │       │   │   └── ui/                # MainScreen / MainViewModel / Theme
 │       │   └── res/                   # 字符串、主题、自适应图标
-│       └── test/                      # AdbFix / AdbFixEngine 单元测试（JVM，假执行器 + 假时钟）
+│       └── test/                      # JVM 单元测试（引擎各分支、真实进程执行器、环境探测、日志滚动）
 ├── gradle/libs.versions.toml          # 依赖版本目录
 ├── build.gradle.kts / settings.gradle.kts / gradle.properties
 └── gradlew / gradle/wrapper/

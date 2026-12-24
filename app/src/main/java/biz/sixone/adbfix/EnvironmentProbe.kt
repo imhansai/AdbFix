@@ -1,6 +1,6 @@
 package biz.sixone.adbfix
 
-/** 车机环境诊断信息：决定本方案能否生效的前提条件。探测失败的项为空串。 */
+/** 车机环境诊断信息（本方案能否生效的前提）；探测失败的项为空串。 */
 data class EnvironmentInfo(
     val selinuxMode: String,
     val debugBuild: String,
@@ -24,10 +24,7 @@ data class EnvironmentInfo(
         }
 }
 
-/**
- * 通过 [CommandRunner] 读取环境诊断：`getenforce`、`ro.debuggable`、`ro.build.type`、Android 版本。
- * 每项独立探测，单条命令失败或抛异常只把该项置为空串，不影响其他项。
- */
+/** 读取 getenforce、ro.debuggable、ro.build.type、Android 版本；单条失败或异常只把该项置空。 */
 class EnvironmentProbe(
     private val runner: CommandRunner,
     private val timeoutMs: Long = 1_000L,

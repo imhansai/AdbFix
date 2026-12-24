@@ -33,30 +33,6 @@ class AdbFixTest {
     }
 
     @Test
-    fun `property status maps exit code and output to user-facing categories`() {
-        val prop = AdbFix.PROPERTIES.first()
-        assertEquals(AdbFix.PropertyStatus.Success, AdbFix.PropertyResult(prop, exitCode = 0).status)
-        assertEquals(AdbFix.PropertyStatus.Failed, AdbFix.PropertyResult(prop, 1, "Failed to set property").status)
-        assertEquals(AdbFix.PropertyStatus.Failed, AdbFix.PropertyResult(prop, -1).status)
-        assertEquals(
-            AdbFix.PropertyStatus.Timeout,
-            AdbFix.PropertyResult(prop, -1, "timeout after 2000ms").status,
-        )
-        assertEquals(
-            AdbFix.PropertyStatus.Timeout,
-            AdbFix.PropertyResult(prop, -1, "timeout after 1500ms out=partial").status,
-        )
-        assertEquals(
-            AdbFix.PropertyStatus.Skipped,
-            AdbFix.PropertyResult(prop, -1, "skipped: total timeout 4000ms exceeded").status,
-        )
-        assertEquals(
-            AdbFix.PropertyStatus.Failed,
-            AdbFix.PropertyResult(prop, -1, "java.lang.IllegalStateException: boom").status,
-        )
-    }
-
-    @Test
     fun `verified properties are part of property list with same values`() {
         AdbFix.VERIFIED_PROPERTIES.forEach { check ->
             assertTrue(check.name, check in AdbFix.PROPERTIES)
@@ -111,7 +87,9 @@ class AdbFixTest {
 
     @Test
     fun `result succeeded requires commands and verification both passing`() {
-        val allOk = AdbFix.PROPERTIES.map { AdbFix.PropertyResult(it, exitCode = 0) }
+        val allOk = AdbFix.PROPERTIES.map {
+            AdbFix.PropertyResult(it, exitCode = 0, status = AdbFix.PropertyStatus.Success)
+        }
         val good = AdbFix.Verification(
             listening = true,
             attempts = 1,
@@ -127,7 +105,11 @@ class AdbFixTest {
 
         val cmdFailed = AdbFix.Result(
             timestamp = "t",
-            results = allOk.dropLast(1) + AdbFix.PropertyResult(AdbFix.PROPERTIES.last(), exitCode = -1),
+            results = allOk.dropLast(1) + AdbFix.PropertyResult(
+                AdbFix.PROPERTIES.last(),
+                exitCode = -1,
+                status = AdbFix.PropertyStatus.Failed,
+            ),
             verification = good,
         )
         assertFalse(cmdFailed.commandsSucceeded)
