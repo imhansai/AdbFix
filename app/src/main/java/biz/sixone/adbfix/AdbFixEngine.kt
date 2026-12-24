@@ -58,6 +58,7 @@ class AdbFixEngine(
     private val nanoTime: () -> Long = System::nanoTime,
     private val sleep: (Long) -> Unit = ::defaultSleep,
     private val config: Config = Config(),
+    private val onProgress: (ApplyProgress) -> Unit = {},
 ) {
     /** 超时参数；默认值最坏总耗时约 9 秒，在开机广播 goAsync 的 10 秒限制内。 */
     data class Config(
@@ -76,7 +77,13 @@ class AdbFixEngine(
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         log("=== apply $timestamp ===")
         val deadlineNanos = nanoTime() + toNanos(config.commandBudgetMs)
-        val results = AdbFix.PROPERTIES.map { property -> runSetprop(property, deadlineNanos) }
+        val results = AdbFix.PROPERTIES.mapIndexed { index, property ->
+            onProgress(ApplyProgress.PropertyStarted(index, property))
+            val propertyResult = runSetprop(property, deadlineNanos)
+            onProgress(ApplyProgress.PropertyFinished(index, propertyResult))
+            propertyResult
+        }
+        onProgress(ApplyProgress.VerificationStarted)
         val verification = runVerification()
         val result = AdbFix.Result(timestamp, results, verification)
         log(
@@ -114,6 +121,7 @@ class AdbFixEngine(
     private fun runVerification(): AdbFix.Verification {
         val startNanos = nanoTime()
         val deadlineNanos = startNanos + toNanos(config.verifyWindowMs)
+        onProgress(ApplyProgress.PortCheckStarted)
         sleep(config.verifyInitialDelayMs)
 
         var attempts = 0
@@ -134,9 +142,13 @@ class AdbFixEngine(
             if (waitMs <= 0) break
             sleep(waitMs)
         }
+        onProgress(ApplyProgress.PortChecked(listening, attempts))
 
         val checks = AdbFix.VERIFIED_PROPERTIES.map { property ->
-            AdbFix.PropCheck(property, readProp(property.name))
+            onProgress(ApplyProgress.ReadbackStarted(property))
+            val check = AdbFix.PropCheck(property, readProp(property.name))
+            onProgress(ApplyProgress.ReadbackFinished(check))
+            check
         }
         val elapsedMs = toMillis(nanoTime() - startNanos)
         val verification = AdbFix.Verification(listening, attempts, elapsedMs, checks)

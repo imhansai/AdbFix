@@ -25,7 +25,7 @@
 
 ## 技术栈与工程结构
 - **语言**：Kotlin 2.2.10（AGP 9 内置 Kotlin 支持）
-- **UI**：Jetpack Compose（BOM 2026.12.00）+ Material 3，单 Activity + ViewModel + StateFlow
+- **UI**：Jetpack Compose（BOM 2026.12.00）+ Material 3 Expressive（官方基线色板），单 Activity + ViewModel + StateFlow；官方大屏 Supporting pane + Main pane 双栏布局：左侧端口状态（右侧紧邻「立即执行」）与环境诊断，右侧单列配置清单；顶部栏含上次执行时间与外观设置入口（对话框选择跟随系统 / 浅色 / 深色，SharedPreferences 持久化），横屏沉浸、`safeDrawing` 安全区
 - **构建**：Gradle 9.9.4（Wrapper）+ Android Gradle Plugin 9.5.3，Kotlin DSL + Version Catalog
 - **SDK**：compileSdk / targetSdk 37（minorApiLevel 2），minSdk 30
 - **项目名 / 包名**：`AdbFix` / `biz.sixone.adbfix`
@@ -38,14 +38,14 @@
 │       ├── main/
 │       │   ├── AndroidManifest.xml
 │       │   ├── java/biz/sixone/adbfix/
-│       │   │   ├── AdbFix.kt          # 门面：常量、数据模型、命令清单、日志
-│       │   │   ├── AdbFixEngine.kt    # 核心流程：12 条 setprop、超时预算、自检；CommandRunner 可注入
+│       │   │   ├── AdbFix.kt          # 门面：常量、数据模型、ApplyProgress 进度事件、命令清单、日志
+│       │   │   ├── AdbFixEngine.kt    # 核心流程：12 条 setprop、超时预算、验证；CommandRunner 可注入
 │       │   │   ├── RollingLogFile.kt  # 有上限的日志滚动：64 KB 当前文件 + 1 份归档，自动清理最旧
 │       │   │   ├── EnvironmentProbe.kt # 环境诊断：getenforce、ro.debuggable、ro.build.type、Android 版本
 │       │   │   ├── BootReceiver.kt    # 开机 / 覆盖安装 / 手动广播触发（仅接受这三个 action）
 │       │   │   ├── MainActivity.kt    # 单 Activity 入口
 │       │   │   └── ui/                # MainScreen / MainViewModel / Theme
-│       │   └── res/                   # 字符串、主题、自适应图标
+│       │   └── res/                   # 字符串、主题（含深色）、自适应图标、品牌徽标
 │       └── test/                      # JVM 单元测试（引擎各分支、真实进程执行器、环境探测、日志滚动）
 ├── gradle/libs.versions.toml          # 依赖版本目录
 ├── build.gradle.kts / settings.gradle.kts / gradle.properties
@@ -53,7 +53,7 @@
 ```
 
 - 应用内命令清单在 `AdbFix.PROPERTIES`，顺序与下方手动命令一致（`ctl.restart adbd` 必须在最后）。
-- 超时与自检：单条 `setprop` 超时 2 秒，命令阶段总预算 4 秒（超预算的命令记为 `rc=-1` 并跳过）；随后在 3.5 秒窗口内轮询 `ss -ltn` 检查 5555 是否监听，并回读 `persist.adb.local_init`、`service.adb.listen_addrs`。界面“执行后自检”一栏显示结果，总耗时最坏约 9 秒，仍在开机广播 `goAsync` 的 10 秒限制内。
+- 超时与验证：单条 `setprop` 超时 2 秒，命令阶段总预算 4 秒（超预算的命令记为 `rc=-1` 并跳过）；随后在 3.5 秒窗口内轮询 `ss -ltn` 检查 5555 是否监听，并回读 `persist.adb.local_init`、`service.adb.listen_addrs`。界面把端口监听结果作为左侧状态结论，两条关键属性的回读结果直接标在右侧配置清单对应行上，总耗时最坏约 9 秒，仍在开机广播 `goAsync` 的 10 秒限制内。
 - 日志：logcat 标签 `AdbFix`；文件 `/data/data/biz.sixone.adbfix/files/adbfix.log`（单文件上限 64 KB，写满后转存为同目录 `adbfix.log.1`，只保留 1 份归档，最旧的自动删除，磁盘总占用不超过约 128 KB）。
 
 ## 手动命令（不用应用时 / 排查用）
@@ -113,7 +113,7 @@ adb shell am broadcast -a biz.sixone.adbfix.action.APPLY
 - 开机约 1 分钟后：`adb devices -l` 应同时出现 USB 序列号设备和 `车机IP:5555`；`adb connect <车机IP>:5555` 可用。
 - 车机上：`ss -ltn | grep :5555` 应看到 `*:5555`；SmartCabin 状态页显示 **端口开放**。
 - `ss -tnp | grep :5555` 应能看到 MapService（`hud_runtime_v2`）已连接 `127.0.0.1:5555`。
-- 应用界面：打开 `adb修复` 会立即执行一次，并逐条显示属性名、值与结果（`成功` / `失败` / `超时` / `已跳过`；原始返回码 `rc=` 与命令输出只写入日志供排查），下方的“执行后自检”会显示端口 5555 是否已监听、两条关键属性回读是否一致；页面底部“环境诊断”卡片显示 `SELinux 模式`、`ro.debuggable`、`ro.build.type` 与 Android 版本（绿色为满足前提、红色为不满足，此时卡片下方给出告警，例如 OTA 后 SELinux 变回 Enforcing）；可点“立即执行”重跑；开机触发的结果同样写入日志文件 `/data/data/biz.sixone.adbfix/files/adbfix.log`（可 `adb shell su 0 cat ...` 查看）；logcat 标签 `AdbFix`。
+- 应用界面（仅面向 25 款星越L 车机固定横屏 1920×720，方案 B：Material 3 官方大屏双栏；横屏沉浸、常亮，顶部用 `WindowInsets.safeDrawing` 并至少预留 48dp 安全区，避免被车机状态栏/挖孔遮挡）：顶部栏左侧为品牌徽标与「adb修复」，右侧为「上次执行 HH:mm:ss」与外观设置图标按钮（点击弹出 M3 对话框单选 `跟随系统` / `浅色` / `深色`，实时生效并持久化到 SharedPreferences `adbfix_prefs`）。左侧面板（surfaceContainerLow）：大字端口状态（`已监听` 主色 / `部分生效` tertiary / `未监听` error / `正在配置` 主色紫 / `正在验证` 青绿色）并在其右侧并排放置「立即执行」按钮（执行中显示进度并禁用），下方一句说明；分隔线之后为「环境诊断」标题、状态胶囊（`正常` / `不满足前提` / `部分未知` / `检测中`）以及 `SELinux 模式`、`ro.debuggable`、`ro.build.type`、`Android 版本` 四行列表，不满足前提或 SELinux 读取受限时在底部附说明。右侧面板（surfaceContainerLowest + outlineVariant 描边）：标题行「配置项」+ 说明 + `N / 12 成功`，下方为 12 条属性的单列清单（从上到下即执行顺序，不显示数字序号），每行依次为圆形状态图标（`ctl.restart` 用 secondaryContainer 区分）、等宽属性名、`= 写入值`、两条关键属性（`persist.adb.local_init`、`service.adb.listen_addrs`）的回读校验（`回读一致` / `回读不一致（实际值）`）与写入结果（`成功` `失败` `超时` `已跳过`）。执行过程逐条推进：`AdbFixEngine` 通过 `ApplyProgress` 回调每条属性开始/结束以及验证阶段的各步（端口探测开始/结束、逐条回读开始/结束），界面按顺序把当前项显示为旋转进度 + `执行中`（其余未执行的为 `等待`，每条「执行中」至少展示 150ms 以便看清），已完成的项立即显示结果；全部写完后大字切换为 `正在验证`（青绿色，与主色的 `正在配置` 区分），按三步显示进度：`正在验证 1/3：端口 5555 是否监听…`（两条关键属性行显示 `待验证`）→ `正在验证 2/3：回读 persist.adb.local_init…` → `正在验证 3/3：回读 service.adb.listen_addrs…`，轮到回读的行显示青绿色旋转进度 + `验证中`，完成后变成 `回读一致` / `回读不一致（实际值）`，全部验证完成再给出最终结论。原始返回码 `rc=` 与命令输出只写入日志供排查。打开界面即执行一次，可点“立即执行”重跑；开机触发的结果同样写入日志文件 `/data/data/biz.sixone.adbfix/files/adbfix.log`（可 `adb shell su 0 cat ...` 查看）；logcat 标签 `AdbFix`。
 
 ## Root / su 与安全边界（实车结论）
 - **`adb root` 是临时 root**：成功后会重启 adbd 为 root，但**重启车机即失效**，且不会生成 `su`。

@@ -99,13 +99,14 @@ object AdbFix {
     fun isPortListening(ssOutput: String, port: Int = TARGET_PORT): Boolean =
         Regex(""":$port(?=\s|$)""").containsMatchIn(ssOutput)
 
-    /** 阻塞执行一次完整配置，调用方需在 IO 线程。 */
+    /** 阻塞执行一次完整配置，调用方需在 IO 线程；[onProgress] 按执行顺序逐条回调进度。 */
     @Synchronized
-    fun apply(context: Context): Result {
+    fun apply(context: Context, onProgress: (ApplyProgress) -> Unit = {}): Result {
         val app = context.applicationContext
         return AdbFixEngine(
             runner = ProcessCommandRunner(),
             log = { line -> log(app, line) },
+            onProgress = onProgress,
         ).apply()
     }
 
@@ -123,4 +124,15 @@ object AdbFix {
             // 日志写入失败不影响配置。
         }
     }
+}
+
+/** 一次配置的执行进度：逐条属性开始/结束，以及验证阶段（端口探测 + 回读关键属性）的逐步进度。 */
+sealed interface ApplyProgress {
+    data class PropertyStarted(val index: Int, val property: AdbFix.Property) : ApplyProgress
+    data class PropertyFinished(val index: Int, val result: AdbFix.PropertyResult) : ApplyProgress
+    data object VerificationStarted : ApplyProgress
+    data object PortCheckStarted : ApplyProgress
+    data class PortChecked(val listening: Boolean, val attempts: Int) : ApplyProgress
+    data class ReadbackStarted(val property: AdbFix.Property) : ApplyProgress
+    data class ReadbackFinished(val check: AdbFix.PropCheck) : ApplyProgress
 }

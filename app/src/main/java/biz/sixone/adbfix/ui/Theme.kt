@@ -1,38 +1,57 @@
 package biz.sixone.adbfix.ui
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF0B57D0),
-)
+/** 当前是否处于深色主题。 */
+val LocalAppDarkTheme = staticCompositionLocalOf { false }
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFA8C7FA),
-)
+/** 品牌徽标色（与 CarBuddy 一致）。 */
+val AdbFixBrand = Color(0xFF5A3DD8)
+
+/** 「正在验证」阶段的强调色：和 primary（配置中/成功）区分开，用青绿色表达校验。 */
+private val LocalVerifyAccent = staticCompositionLocalOf { Color(0xFF006A6A) }
+
+@Composable
+fun verifyAccent(): Color = LocalVerifyAccent.current
+
+@Composable
+fun isAppInDarkTheme(): Boolean = LocalAppDarkTheme.current
+
+/** 使用 Material 3 官方默认基线色板 + Expressive 动效/形状，与 CarBuddy 同一视觉体系。 */
+private val LightColors = lightColorScheme(primary = AdbFixBrand)
+
+private val DarkColors = darkColorScheme()
+
+/** 解析外观设置：跟随系统 / 强制浅色 / 强制深色。 */
+@Composable
+fun resolveDarkTheme(mode: AppearanceMode): Boolean = when (mode) {
+    AppearanceMode.FollowSystem -> isSystemInDarkTheme()
+    AppearanceMode.Light -> false
+    AppearanceMode.Dark -> true
+}
 
 @Composable
 fun AdbFixTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        // 车机是 Android 11，没有动态取色；Android 12+ 设备自动跟随壁纸。
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColors
-        else -> LightColors
+    val colorScheme = if (darkTheme) DarkColors else LightColors
+    MaterialExpressiveTheme(
+        colorScheme = colorScheme,
+        motionScheme = MotionScheme.expressive(),
+    ) {
+        CompositionLocalProvider(
+            LocalAppDarkTheme provides darkTheme,
+            LocalVerifyAccent provides if (darkTheme) Color(0xFF7FD9D4) else Color(0xFF006A6A),
+            content = content,
+        )
     }
-    MaterialTheme(colorScheme = colorScheme, content = content)
 }

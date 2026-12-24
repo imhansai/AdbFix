@@ -22,6 +22,7 @@ private class Harness(
     val setpropCalls = mutableListOf<Pair<String, Long>>()
     val sleeps = mutableListOf<Long>()
     val logs = mutableListOf<String>()
+    val progress = mutableListOf<ApplyProgress>()
     private var ssAttempts = 0
 
     val engine = AdbFixEngine(
@@ -49,6 +50,7 @@ private class Harness(
             nowMs += ms
         },
         config = config,
+        onProgress = { event -> progress += event },
     )
 
     fun setpropInvocations() = invocations.filter { it.first.first() == AdbFixEngine.SETPROP }
@@ -80,6 +82,35 @@ class AdbFixEngineTest {
         assertTrue(result.verification.checks.all { it.passed })
         assertTrue(h.logs.first().startsWith("=== apply "))
         assertTrue(h.logs.last().startsWith("=== done commands=true listening=true verify=true"))
+    }
+
+    @Test
+    fun `progress events report each property and verification step in order`() {
+        val h = Harness()
+        h.engine.apply()
+
+        val propertyEvents = AdbFix.PROPERTIES.size * 2
+        assertEquals(propertyEvents + 7, h.progress.size)
+        AdbFix.PROPERTIES.forEachIndexed { index, property ->
+            val started = h.progress[index * 2] as ApplyProgress.PropertyStarted
+            assertEquals(index, started.index)
+            assertEquals(property, started.property)
+            val finished = h.progress[index * 2 + 1] as ApplyProgress.PropertyFinished
+            assertEquals(index, finished.index)
+            assertEquals(property, finished.result.property)
+            assertEquals(AdbFix.PropertyStatus.Success, finished.result.status)
+        }
+        val tail = h.progress.drop(propertyEvents)
+        assertEquals(ApplyProgress.VerificationStarted, tail[0])
+        assertEquals(ApplyProgress.PortCheckStarted, tail[1])
+        assertEquals(ApplyProgress.PortChecked(listening = true, attempts = 1), tail[2])
+        AdbFix.VERIFIED_PROPERTIES.forEachIndexed { index, property ->
+            val started = tail[3 + index * 2] as ApplyProgress.ReadbackStarted
+            assertEquals(property, started.property)
+            val finished = tail[4 + index * 2] as ApplyProgress.ReadbackFinished
+            assertEquals(property, finished.check.property)
+            assertTrue(finished.check.passed)
+        }
     }
 
     @Test
