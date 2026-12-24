@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ADB 5555 持久化</string>
+    <string name="main_subtitle">开机自动监听 tcp:5555 并重启 adbd</string>
+    <string name="status_running">正在执行…</string>
+    <string name="status_success">配置完成：%1$d / %2$d 条成功</string>
+    <string name="status_partial">未完全生效：%1$d / %2$d 条成功</string>
+    <string name="status_last_run">最近执行：%1$s</string>
+    <string name="verify_title">执行后自检</string>
+    <string name="verify_listening">端口 5555 监听</string>
+    <string name="verify_listening_ok">已监听</string>
+    <string name="verify_listening_fail">未监听（探测 %1$d 次）</string>
+    <string name="verify_prop_ok">一致</string>
+    <string name="verify_prop_mismatch">实际值：%1$s</string>
+    <string name="verify_prop_empty">（空）</string>
+    <string name="action_apply">立即执行</string>
+    <string name="footer_uninstall">如不需要：卸载本应用即可</string>
+</resources>
