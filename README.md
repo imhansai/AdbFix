@@ -176,3 +176,7 @@ adb shell 'setprop ctl.restart adbd'
 - `gradle/libs.versions.toml`：依赖版本目录
 - `gradlew`：Gradle Wrapper，构建入口
 - `README.md`：本文档
+
+## 许可
+
+本项目采用 [MIT License](LICENSE)。
