@@ -9,14 +9,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import biz.sixone.adbfix.AppearanceMode
 
 /** 当前是否处于深色主题。 */
 val LocalAppDarkTheme = staticCompositionLocalOf { false }
 
-/** 品牌徽标色（与 CarBuddy 一致）。 */
+/** 品牌主色。 */
 val AdbFixBrand = Color(0xFF5A3DD8)
 
-/** 「正在验证」阶段的强调色：和 primary（配置中/成功）区分开，用青绿色表达校验。 */
+/** 「正在验证」阶段强调色，与 primary 区分。 */
 private val LocalVerifyAccent = staticCompositionLocalOf { Color(0xFF006A6A) }
 
 @Composable
@@ -25,7 +26,7 @@ fun verifyAccent(): Color = LocalVerifyAccent.current
 @Composable
 fun isAppInDarkTheme(): Boolean = LocalAppDarkTheme.current
 
-/** 使用 Material 3 官方默认基线色板 + Expressive 动效/形状，与 CarBuddy 同一视觉体系。 */
+/** 使用 Material 3 官方默认基线色板 + Expressive 动效/形状。 */
 private val LightColors = lightColorScheme(primary = AdbFixBrand)
 
 private val DarkColors = darkColorScheme()

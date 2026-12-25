@@ -1,56 +1,75 @@
 package biz.sixone.adbfix.ui
 
-import android.app.Application
 import android.content.Context
-import android.os.SystemClock
-import androidx.lifecycle.AndroidViewModel
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import biz.sixone.adbfix.AdbFix
+import biz.sixone.adbfix.AppearanceMode
 import biz.sixone.adbfix.ApplyProgress
 import biz.sixone.adbfix.EnvironmentInfo
+import biz.sixone.adbfix.data.AdbFixRepository
+import biz.sixone.adbfix.data.AppSettingsRepository
+import biz.sixone.adbfix.data.BackgroundRunState
+import biz.sixone.adbfix.data.DataStoreAppSettingsRepository
+import biz.sixone.adbfix.data.DefaultAdbFixRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 sealed interface MainUiState {
-    /** 执行中；[activeIndex] 为当前写入的配置项，[activeReadback] 为当前回读的属性名。 */
-    data class Running(
-        val results: List<AdbFix.PropertyResult?> = List(AdbFix.PROPERTIES.size) { null },
+    /** 正在首次实时检查当前状态。 */
+    data object Checking : MainUiState
+
+    /** 当前实时检查结果。 */
+    data class Ready(val state: AdbFix.LiveState) : MainUiState
+
+    /** 正在修复异常项；[base] 为修复前的状态，供未重试行与说明使用。 */
+    data class Repairing(
+        val base: AdbFix.LiveState,
+        val results: List<AdbFix.PropertyResult?> = List(AdbFix.CONFIG_PROPERTIES.size) { null },
         val activeIndex: Int? = null,
+        val restarting: Boolean = false,
         val verifying: Boolean = false,
         val portChecked: Boolean = false,
         val activeReadback: String? = null,
-        val checks: Map<String, AdbFix.PropCheck> = emptyMap(),
+        val verifiedChecks: Map<String, AdbFix.PropCheck> = emptyMap(),
+        val verifiedNames: Set<String> = emptySet(),
     ) : MainUiState
 
-    data class Finished(val result: AdbFix.Result) : MainUiState
+    /** 修复在配置或重启阶段失败；未进入回读，保留本次命令结果供界面展示。 */
+    data class RepairFailed(
+        val base: AdbFix.LiveState,
+        val results: List<AdbFix.PropertyResult?> = List(AdbFix.CONFIG_PROPERTIES.size) { null },
+        val restartFailed: Boolean = false,
+    ) : MainUiState
 }
 
-/** 应用外观设置，[key] 用于 SharedPreferences 持久化。 */
-enum class AppearanceMode(val key: String) {
-    FollowSystem("system"),
-    Light("light"),
-    Dark("dark");
+class MainViewModel(
+    private val adbFix: AdbFixRepository,
+    private val settings: AppSettingsRepository,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val log: (String) -> Unit = {},
+) : ViewModel() {
+    private var inspectJob: Job? = null
+    private var repairJob: Job? = null
 
-    companion object {
-        fun fromKey(key: String?): AppearanceMode =
-            entries.firstOrNull { it.key == key } ?: FollowSystem
-    }
-}
-
-class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private var playbackJob: Job? = null
-
-    private val _uiState = MutableStateFlow<MainUiState>(MainUiState.Running())
+    private val _uiState = MutableStateFlow<MainUiState>(MainUiState.Checking)
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private val _environment = MutableStateFlow<EnvironmentInfo?>(null)
@@ -58,104 +77,234 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** 首次读取完成前为 null。 */
     val environment: StateFlow<EnvironmentInfo?> = _environment.asStateFlow()
 
-    private val _appearance = MutableStateFlow(
-        AppearanceMode.fromKey(prefs.getString(KEY_APPEARANCE, null)),
-    )
-    val appearance: StateFlow<AppearanceMode> = _appearance.asStateFlow()
+    val appearance: StateFlow<AppearanceMode> = settings.appearance
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppearanceMode.FollowSystem)
 
     init {
-        apply()
+        refreshEnvironment()
+        startInspect()
     }
 
-    fun apply() {
-        playbackJob?.cancel()
-        _uiState.value = MainUiState.Running()
-        refreshEnvironment()
-        playbackJob = viewModelScope.launch {
-            val events = Channel<ApplyProgress>(Channel.UNLIMITED)
-            val resultDeferred = async(Dispatchers.IO) {
-                try {
-                    AdbFix.apply(getApplication()) { event -> events.trySend(event) }
-                } finally {
-                    events.close()
-                }
-            }
-            // 按顺序回放进度；真机执行很快，保证每一步至少展示 MIN_STEP_MS 便于看清。
-            var startedAt = 0L
-            for (event in events) {
-                when (event) {
-                    is ApplyProgress.PropertyStarted -> {
-                        startedAt = SystemClock.uptimeMillis()
-                        updateRunning { it.copy(activeIndex = event.index) }
-                    }
+    /** 每次回到前台静默复查；修复或检查进行中时忽略。 */
+    fun onForeground() {
+        if (_uiState.value is MainUiState.Repairing) return
+        if (inspectJob?.isActive == true) return
+        startInspect(keepCurrent = true)
+    }
 
-                    is ApplyProgress.PropertyFinished -> {
-                        delayUntil(startedAt, MIN_STEP_MS)
-                        updateRunning { state ->
-                            val updated = state.results.toMutableList()
-                            updated[event.index] = event.result
-                            state.copy(results = updated, activeIndex = null)
+    private fun startInspect(keepCurrent: Boolean = false) {
+        if (inspectJob?.isActive == true) return
+        if (!keepCurrent) _uiState.value = MainUiState.Checking
+        val job = viewModelScope.launch {
+            try {
+                // 同进程开机任务尚未结束时先等待，避免读到重启中的中间状态。
+                BackgroundRunState.running.first { !it }
+                val inspected = withContext(ioDispatcher) { adbFix.inspect() }
+                _uiState.value = MainUiState.Ready(inspected)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                log("inspect failed: $t")
+                _uiState.value = MainUiState.Ready(AdbFix.failedState())
+            } finally {
+                if (inspectJob === coroutineContext[Job]) inspectJob = null
+            }
+        }
+        inspectJob = job
+    }
+
+    /** 只修复当前实时状态中的异常项；状态正常时忽略。 */
+    fun repair() {
+        val base = when (val current = _uiState.value) {
+            is MainUiState.Ready -> current.state
+            is MainUiState.RepairFailed -> current.base
+            else -> return
+        }
+        if (base.passed) return
+        if (repairJob?.isActive == true) return
+        inspectJob?.cancel()
+        inspectJob = null
+        startRepair(base)
+    }
+
+    private fun startRepair(base: AdbFix.LiveState) {
+        _uiState.value = MainUiState.Repairing(base)
+        val job = viewModelScope.launch {
+            try {
+                val events = Channel<ApplyProgress>(Channel.UNLIMITED)
+                val resultDeferred = async(ioDispatcher) {
+                    try {
+                        Result.success(adbFix.repair(base) { event -> events.trySend(event) })
+                    } catch (t: Throwable) {
+                        Result.failure(t)
+                    } finally {
+                        events.close()
+                    }
+                }
+                // 按顺序回放进度；真机执行很快，保证每一步至少展示 MIN_STEP_MS 便于看清。
+                var startedAt = 0L
+                for (event in events) {
+                    when (event) {
+                        is ApplyProgress.PropertyStarted -> {
+                            startedAt = nowMs()
+                            updateRepairing { state ->
+                                val updated = state.results.toMutableList()
+                                if (event.index in updated.indices) updated[event.index] = null
+                                state.copy(results = updated, activeIndex = event.index)
+                            }
+                        }
+
+                        is ApplyProgress.PropertyFinished -> {
+                            delayUntil(startedAt, MIN_STEP_MS)
+                            updateRepairing { state ->
+                                val updated = state.results.toMutableList()
+                                if (event.index in updated.indices) updated[event.index] = event.result
+                                state.copy(results = updated, activeIndex = null)
+                            }
+                        }
+
+                        ApplyProgress.RestartStarted -> {
+                            startedAt = nowMs()
+                            updateRepairing {
+                                it.copy(activeIndex = null, restarting = true, verifying = false)
+                            }
+                        }
+
+                        is ApplyProgress.RestartFinished -> {
+                            delayUntil(startedAt, MIN_STEP_MS)
+                            updateRepairing { it.copy(restarting = false) }
+                        }
+
+                        ApplyProgress.VerificationStarted -> updateRepairing {
+                            it.copy(
+                                activeIndex = null,
+                                restarting = false,
+                                verifying = true,
+                                verifiedChecks = emptyMap(),
+                                verifiedNames = emptySet(),
+                            )
+                        }
+
+                        ApplyProgress.PortCheckStarted -> {
+                            startedAt = nowMs()
+                            updateRepairing { it.copy(verifying = true, portChecked = false) }
+                        }
+
+                        is ApplyProgress.PortChecked -> {
+                            delayUntil(startedAt, MIN_PORT_CHECK_MS)
+                            updateRepairing { it.copy(portChecked = true) }
+                        }
+
+                        is ApplyProgress.ReadbackStarted -> {
+                            startedAt = nowMs()
+                            updateRepairing { it.copy(activeReadback = event.property.name) }
+                        }
+
+                        is ApplyProgress.ReadbackFinished -> {
+                            delayUntil(startedAt, MIN_STEP_MS)
+                            updateRepairing { state ->
+                                state.copy(
+                                    activeReadback = null,
+                                    verifiedChecks = state.verifiedChecks + (event.check.property.name to event.check),
+                                    verifiedNames = state.verifiedNames + event.check.property.name,
+                                )
+                            }
                         }
                     }
+                }
+                val outcome = resultDeferred.await()
+                val repairOutcome = outcome.getOrNull()
+                if (repairOutcome != null) {
+                    when (repairOutcome) {
+                        is AdbFix.RepairOutcome.Completed -> {
+                            _uiState.value = MainUiState.Ready(repairOutcome.state)
+                        }
 
-                    ApplyProgress.VerificationStarted -> updateRunning {
-                        it.copy(activeIndex = null, verifying = true)
-                    }
-
-                    ApplyProgress.PortCheckStarted -> {
-                        startedAt = SystemClock.uptimeMillis()
-                        updateRunning { it.copy(verifying = true, portChecked = false) }
-                    }
-
-                    is ApplyProgress.PortChecked -> {
-                        delayUntil(startedAt, MIN_PORT_CHECK_MS)
-                        updateRunning { it.copy(portChecked = true) }
-                    }
-
-                    is ApplyProgress.ReadbackStarted -> {
-                        startedAt = SystemClock.uptimeMillis()
-                        updateRunning { it.copy(activeReadback = event.property.name) }
-                    }
-
-                    is ApplyProgress.ReadbackFinished -> {
-                        delayUntil(startedAt, MIN_STEP_MS)
-                        updateRunning { state ->
-                            state.copy(
-                                activeReadback = null,
-                                checks = state.checks + (event.check.property.name to event.check),
+                        is AdbFix.RepairOutcome.Failed -> {
+                            val fullResults = List<AdbFix.PropertyResult?>(AdbFix.CONFIG_PROPERTIES.size) {
+                                null
+                            }.toMutableList()
+                            repairOutcome.results.forEach { result ->
+                                val index = AdbFix.CONFIG_PROPERTIES.indexOfFirst {
+                                    it.name == result.property.name
+                                }
+                                if (index >= 0) fullResults[index] = result
+                            }
+                            _uiState.value = MainUiState.RepairFailed(
+                                base = base,
+                                results = fullResults,
+                                restartFailed = repairOutcome.restart != null,
                             )
                         }
                     }
+                } else {
+                    val error = outcome.exceptionOrNull() ?: IllegalStateException("unknown error")
+                    log("repair failed: $error")
+                    val fallback = try {
+                        withContext(ioDispatcher) { adbFix.inspect() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        log("inspect after repair failed: $t")
+                        AdbFix.failedState()
+                    }
+                    _uiState.value = MainUiState.Ready(fallback)
                 }
+            } finally {
+                if (repairJob === coroutineContext[Job]) repairJob = null
             }
-            _uiState.value = MainUiState.Finished(resultDeferred.await())
         }
+        repairJob = job
     }
 
     fun setAppearance(mode: AppearanceMode) {
-        _appearance.value = mode
-        prefs.edit().putString(KEY_APPEARANCE, mode.key).apply()
+        viewModelScope.launch {
+            try {
+                settings.setAppearance(mode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                log("setAppearance failed: $t")
+            }
+        }
     }
 
-    private fun updateRunning(transform: (MainUiState.Running) -> MainUiState.Running) {
-        _uiState.update { state -> if (state is MainUiState.Running) transform(state) else state }
+    private fun updateRepairing(transform: (MainUiState.Repairing) -> MainUiState.Repairing) {
+        _uiState.update { state -> if (state is MainUiState.Repairing) transform(state) else state }
     }
 
     private suspend fun delayUntil(startedAt: Long, minMs: Long) {
-        val remaining = minMs - (SystemClock.uptimeMillis() - startedAt)
+        val remaining = minMs - (nowMs() - startedAt)
         if (remaining > 0) delay(remaining)
     }
 
     private fun refreshEnvironment() {
         viewModelScope.launch {
-            _environment.value = withContext(Dispatchers.IO) { AdbFix.probeEnvironment() }
+            _environment.value = try {
+                withContext(ioDispatcher) { adbFix.probeEnvironment() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                log("probe environment failed: $t")
+                null
+            }
         }
     }
 
-    private companion object {
-        const val PREFS_NAME = "adbfix_prefs"
-        const val KEY_APPEARANCE = "appearance"
-        const val MIN_STEP_MS = 150L
-        const val MIN_PORT_CHECK_MS = 400L
+    companion object {
+        private const val MIN_STEP_MS = 150L
+        private const val MIN_PORT_CHECK_MS = 400L
+
+        fun factory(context: Context): ViewModelProvider.Factory {
+            val appContext = context.applicationContext
+            return object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(
+                    adbFix = DefaultAdbFixRepository(appContext),
+                    settings = DataStoreAppSettingsRepository(appContext),
+                    log = { message -> Log.e(AdbFix.TAG, message) },
+                ) as T
+            }
+        }
     }
 }

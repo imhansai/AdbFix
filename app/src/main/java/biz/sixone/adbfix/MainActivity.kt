@@ -22,7 +22,7 @@ import biz.sixone.adbfix.ui.MainViewModel
 import biz.sixone.adbfix.ui.isAppInDarkTheme
 import biz.sixone.adbfix.ui.resolveDarkTheme
 
-/** 单 Activity + Compose 入口：横屏沉浸、常亮、无 ActionBar；外观设置跟随 跟随系统/浅色/深色。 */
+/** 单 Activity + Compose 入口：横屏沉浸、常亮。 */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
         setContent {
-            val viewModel: MainViewModel = viewModel()
+            val viewModel: MainViewModel = viewModel(factory = MainViewModel.factory(applicationContext))
             val appearance by viewModel.appearance.collectAsStateWithLifecycle()
             AdbFixTheme(darkTheme = resolveDarkTheme(appearance)) {
                 SystemBarsAppearance()

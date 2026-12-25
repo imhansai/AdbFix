@@ -21,7 +21,10 @@ class AdbFixTest {
             AdbFix.Property("ctl.restart", "adbd"),
             AdbFix.PROPERTIES.last(),
         )
+        assertEquals(AdbFix.PROPERTIES.last(), AdbFix.RESTART_ACTION)
         assertEquals(12, AdbFix.PROPERTIES.map { it.name }.distinct().size)
+        assertEquals(11, AdbFix.CONFIG_PROPERTIES.size)
+        assertFalse("ctl.restart" in AdbFix.CONFIG_PROPERTIES.map { it.name })
     }
 
     @Test
@@ -33,9 +36,9 @@ class AdbFixTest {
     }
 
     @Test
-    fun `verified properties are part of property list with same values`() {
+    fun `verified properties are configurable properties with same values`() {
         AdbFix.VERIFIED_PROPERTIES.forEach { check ->
-            assertTrue(check.name, check in AdbFix.PROPERTIES)
+            assertTrue(check.name, check in AdbFix.CONFIG_PROPERTIES)
         }
     }
 
@@ -86,10 +89,24 @@ class AdbFixTest {
     }
 
     @Test
-    fun `result succeeded requires commands and verification both passing`() {
-        val allOk = AdbFix.PROPERTIES.map {
+    fun `property result success follows classified status`() {
+        val property = AdbFix.CONFIG_PROPERTIES.first()
+        assertTrue(AdbFix.PropertyResult(property, 0, status = AdbFix.PropertyStatus.Success).succeeded)
+        assertFalse(AdbFix.PropertyResult(property, -1, status = AdbFix.PropertyStatus.Timeout).succeeded)
+        assertFalse(AdbFix.PropertyResult(property, 0, status = AdbFix.PropertyStatus.Skipped).succeeded)
+    }
+
+    @Test
+    fun `result succeeded requires commands restart and verification all passing`() {
+        val allOk = AdbFix.CONFIG_PROPERTIES.map {
             AdbFix.PropertyResult(it, exitCode = 0, status = AdbFix.PropertyStatus.Success)
         }
+        val restartOk = AdbFix.PropertyResult(AdbFix.RESTART_ACTION, exitCode = 0, status = AdbFix.PropertyStatus.Success)
+        val restartFailed = AdbFix.PropertyResult(
+            AdbFix.RESTART_ACTION,
+            exitCode = 1,
+            status = AdbFix.PropertyStatus.Failed,
+        )
         val good = AdbFix.Verification(
             listening = true,
             attempts = 1,
@@ -97,22 +114,52 @@ class AdbFixTest {
             checks = AdbFix.VERIFIED_PROPERTIES.map { AdbFix.PropCheck(it, it.value) },
         )
 
-        assertTrue(AdbFix.Result("t", allOk, good).succeeded)
+        assertTrue(AdbFix.Result("t", allOk, good, restartOk).succeeded)
 
-        val verifyFailed = AdbFix.Result("t", allOk, good.copy(listening = false))
+        val verifyFailed = AdbFix.Result("t", allOk, good.copy(listening = false), restartOk)
         assertTrue(verifyFailed.commandsSucceeded)
+        assertTrue(verifyFailed.restarted)
         assertFalse(verifyFailed.succeeded)
+
+        val unverified = AdbFix.Result("t", allOk, verification = null, restart = restartOk)
+        assertTrue(unverified.commandsSucceeded)
+        assertTrue(unverified.restarted)
+        assertFalse(unverified.succeeded)
+
+        val restartFailedResult = AdbFix.Result("t", allOk, good, restartFailed)
+        assertTrue(restartFailedResult.commandsSucceeded)
+        assertFalse(restartFailedResult.restarted)
+        assertFalse(restartFailedResult.succeeded)
+
+        val noRestart = AdbFix.Result("t", allOk, good)
+        assertFalse(noRestart.restarted)
+        assertFalse(noRestart.succeeded)
 
         val cmdFailed = AdbFix.Result(
             timestamp = "t",
             results = allOk.dropLast(1) + AdbFix.PropertyResult(
-                AdbFix.PROPERTIES.last(),
+                AdbFix.CONFIG_PROPERTIES.last(),
                 exitCode = -1,
                 status = AdbFix.PropertyStatus.Failed,
             ),
             verification = good,
+            restart = restartOk,
         )
         assertFalse(cmdFailed.commandsSucceeded)
         assertFalse(cmdFailed.succeeded)
+    }
+
+    @Test
+    fun `live state passed requires listener and every config property matching`() {
+        val good = AdbFix.CONFIG_PROPERTIES.map { AdbFix.PropCheck(it, it.value) }
+        assertTrue(AdbFix.LiveState("t", good, listening = true).passed)
+        assertFalse(AdbFix.LiveState("t", good, listening = false).passed)
+        assertFalse(AdbFix.LiveState("t", good.dropLast(1), listening = true).passed)
+
+        val mismatched = good.toMutableList().also {
+            it[0] = AdbFix.PropCheck(AdbFix.CONFIG_PROPERTIES[0], "true")
+        }
+        assertFalse(AdbFix.LiveState("t", mismatched, listening = true).passed)
+        assertFalse(AdbFix.failedState("t").passed)
     }
 }
