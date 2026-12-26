@@ -145,7 +145,7 @@ class MainViewModelTest {
     fun `repair replays only abnormal properties then shows fresh live state`() = runTest(dispatcher) {
         val base = liveState(
             timestamp = "2026-12-24 12:00:00",
-            mismatches = mapOf(0 to "true", 2 to "5554"),
+            mismatches = mapOf(0 to "true", 2 to "host"),
             listening = false,
         )
         val fresh = passedLiveState("2026-12-24 12:05:00")
@@ -172,7 +172,7 @@ class MainViewModelTest {
         assertEquals(fresh, ready.state)
         assertEquals(1, repository.repairCalls)
         assertEquals(
-            listOf("persist.adb.local_init", "persist.adb.tcpip"),
+            listOf("persist.adb.local_init", "persist.vendor.bosch.usb2.mode"),
             repository.repairedProperties.map { it.name },
         )
     }
@@ -250,7 +250,7 @@ class MainViewModelTest {
     fun `repair config failure shows failed rows without re-inspecting`() = runTest(dispatcher) {
         val base = liveState(
             timestamp = "2026-12-24 12:00:00",
-            mismatches = mapOf(0 to "true", 2 to "5554"),
+            mismatches = mapOf(0 to "true", 2 to "host"),
             listening = false,
         )
         val repository = FakeAdbFixRepository(environment, listOf(base), configFailure = true)
@@ -267,7 +267,7 @@ class MainViewModelTest {
         assertEquals(1, repository.repairCalls)
         assertEquals(1, repository.inspectCalls)
         assertEquals(
-            listOf("persist.adb.local_init", "persist.adb.tcpip"),
+            listOf("persist.adb.local_init", "persist.vendor.bosch.usb2.mode"),
             repository.repairedProperties.map { it.name },
         )
     }

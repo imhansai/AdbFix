@@ -18,16 +18,16 @@ class AdbRepairTest {
     @Test
     fun `mismatched properties are selected in original order without restart`() {
         val state = stateWith(
-            mismatches = mapOf(1 to "5554", 3 to "", 7 to "off"),
+            mismatches = mapOf(1 to "OFF", 3 to "", 5 to "tcp:5554"),
             listening = false,
         )
 
-        assertEquals(listOf(1, 3, 7), AdbRepair.abnormalIndices(state))
+        assertEquals(listOf(1, 3, 5), AdbRepair.abnormalIndices(state))
         assertEquals(
             listOf(
                 AdbFix.CONFIG_PROPERTIES[1],
                 AdbFix.CONFIG_PROPERTIES[3],
-                AdbFix.CONFIG_PROPERTIES[7],
+                AdbFix.CONFIG_PROPERTIES[5],
             ),
             AdbRepair.propertiesToRetry(state),
         )

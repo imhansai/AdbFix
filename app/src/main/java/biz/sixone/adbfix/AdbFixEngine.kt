@@ -80,7 +80,7 @@ class AdbFixEngine(
         }
     }
 
-    /** 阻塞执行完整配置（11 项配置属性 → 重启 adbd → 验证）；带锁，多入口并发触发时串行。 */
+    /** 阻塞执行完整配置（全部配置属性 → 重启 adbd → 验证）；带锁，多入口并发触发时串行。 */
     @Synchronized
     fun apply(): AdbFix.Result {
         val timestamp = AdbFix.formatTimestamp()

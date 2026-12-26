@@ -8,7 +8,19 @@ import org.junit.Test
 class AdbFixTest {
     @Test
     fun `property list keeps key magic values and restarts adbd last`() {
-        assertEquals(12, AdbFix.PROPERTIES.size)
+        assertEquals(
+            listOf(
+                "persist.adb.local_init",
+                "persist.service.adb.button.visible",
+                "persist.vendor.bosch.usb2.mode",
+                "persist.sys.usb.config",
+                "persist.vendor.usb.config",
+                "service.adb.listen_addrs",
+            ),
+            AdbFix.CONFIG_PROPERTIES.map { it.name },
+        )
+        assertEquals(7, AdbFix.PROPERTIES.size)
+        assertEquals(6, AdbFix.CONFIG_PROPERTIES.size)
         assertEquals(
             AdbFix.Property("persist.adb.local_init", "local_init_enable"),
             AdbFix.PROPERTIES.first(),
@@ -22,8 +34,7 @@ class AdbFixTest {
             AdbFix.PROPERTIES.last(),
         )
         assertEquals(AdbFix.PROPERTIES.last(), AdbFix.RESTART_ACTION)
-        assertEquals(12, AdbFix.PROPERTIES.map { it.name }.distinct().size)
-        assertEquals(11, AdbFix.CONFIG_PROPERTIES.size)
+        assertEquals(7, AdbFix.PROPERTIES.map { it.name }.distinct().size)
         assertFalse("ctl.restart" in AdbFix.CONFIG_PROPERTIES.map { it.name })
     }
 

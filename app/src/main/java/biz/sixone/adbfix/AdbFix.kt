@@ -101,19 +101,14 @@ object AdbFix {
                 checks.all { it.passed }
     }
 
-    /** 可回读的配置属性，按写入顺序排列。 */
+    /** 经实车精简验证后的最小配置集，按写入顺序排列。 */
     val CONFIG_PROPERTIES: List<Property> = listOf(
         Property("persist.adb.local_init", "local_init_enable"),
-        Property("persist.adb.tcp.port", "5555"),
-        Property("persist.adb.tcpip", "5555"),
         Property("persist.service.adb.button.visible", "ON"),
         Property("persist.vendor.bosch.usb2.mode", "peripheral"),
-        Property("persist.sv.debug.adb_enable", "1"),
-        Property("persist.sv.enable_adb_install", "1"),
         Property("persist.sys.usb.config", "diag,adb"),
         Property("persist.vendor.usb.config", "diag,adb"),
         Property("service.adb.listen_addrs", "tcp:5555"),
-        Property("service.adb.tcp.port", "5555"),
     )
 
     /** 重启 adbd 的动作属性；不作为配置项检查或回读。 */

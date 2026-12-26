@@ -69,9 +69,10 @@ class AdbFixEngineTest {
         assertEquals(AdbFix.PROPERTIES.map { AdbFix.command(it) }, h.setpropInvocations().map { it.first })
         assertTrue(h.setpropInvocations().all { it.second == 2_000L })
         assertEquals(AdbFix.PROPERTIES.size + 3, h.invocations.size)
-        assertEquals(listOf(AdbFixEngine.SS, "-ltn"), h.invocations[12].first)
-        assertEquals(listOf(AdbFixEngine.GETPROP, "persist.adb.local_init"), h.invocations[13].first)
-        assertEquals(listOf(AdbFixEngine.GETPROP, "service.adb.listen_addrs"), h.invocations[14].first)
+        val verifyIndex = AdbFix.PROPERTIES.size
+        assertEquals(listOf(AdbFixEngine.SS, "-ltn"), h.invocations[verifyIndex].first)
+        assertEquals(listOf(AdbFixEngine.GETPROP, "persist.adb.local_init"), h.invocations[verifyIndex + 1].first)
+        assertEquals(listOf(AdbFixEngine.GETPROP, "service.adb.listen_addrs"), h.invocations[verifyIndex + 2].first)
 
         assertTrue(result.commandsSucceeded)
         assertTrue(result.restarted)
@@ -126,7 +127,7 @@ class AdbFixEngineTest {
     @Test
     fun `runner timeout for one property does not stop the rest but skips restart and verification`() {
         val h = Harness(setprop = { property, _ ->
-            if (property.name == "persist.adb.tcpip") {
+            if (property.name == "persist.vendor.usb.config") {
                 ExecOutcome(-1, "timeout after 2000ms", timedOut = true)
             } else {
                 ExecOutcome(0, "")
@@ -141,11 +142,11 @@ class AdbFixEngineTest {
         assertFalse(result.restarted)
         assertFalse(result.succeeded)
         assertNull(result.restart)
-        val failed = result.results.first { it.property.name == "persist.adb.tcpip" }
+        val failed = result.results.first { it.property.name == "persist.vendor.usb.config" }
         assertEquals(-1, failed.exitCode)
         assertEquals(AdbFix.PropertyStatus.Timeout, failed.status)
         assertTrue(failed.output.contains("timeout"))
-        assertTrue(result.results.filter { it.property.name != "persist.adb.tcpip" }.all { it.succeeded })
+        assertTrue(result.results.filter { it.property.name != "persist.vendor.usb.config" }.all { it.succeeded })
         assertNull(result.verification)
         assertTrue(h.ssInvocations().isEmpty())
         assertTrue(h.logs.last().contains("restart=skipped verify=skipped"))
@@ -154,7 +155,7 @@ class AdbFixEngineTest {
     @Test
     fun `failed config command stops before restart and verification`() {
         val h = Harness(setprop = { property, _ ->
-            if (property.name == "persist.adb.tcpip") {
+            if (property.name == "persist.vendor.usb.config") {
                 ExecOutcome(1, "Failed to set property")
             } else {
                 ExecOutcome(0, "")
@@ -174,7 +175,7 @@ class AdbFixEngineTest {
     @Test
     fun `non-zero exit code is classified as failed`() {
         val h = Harness(setprop = { property, _ ->
-            if (property.name == "persist.adb.tcp.port") {
+            if (property.name == "persist.sys.usb.config") {
                 ExecOutcome(1, "Failed to set property")
             } else {
                 ExecOutcome(0, "")
@@ -239,7 +240,7 @@ class AdbFixEngineTest {
     fun `config budget leaves reserved time for restart`() {
         lateinit var h: Harness
         h = Harness(setprop = { _, _ ->
-            h.nowMs += 240L
+            h.nowMs += 440L
             ExecOutcome(0, "")
         })
         val result = h.engine.apply()
@@ -248,7 +249,7 @@ class AdbFixEngineTest {
         assertTrue(result.restarted)
         val configCalls = h.setpropCalls.dropLast(1)
         assertEquals(AdbFix.CONFIG_PROPERTIES.map { it.name }, configCalls.map { it.first })
-        assertEquals(300L, configCalls.last().second)
+        assertEquals(500L, configCalls.last().second)
         assertEquals(AdbFix.RESTART_PROPERTY to 860L, h.setpropCalls.last())
     }
 
@@ -392,7 +393,7 @@ class AdbFixEngineTest {
     @Test
     fun `repair skips restart and readback when a config command fails`() {
         val h = Harness(setprop = { property, _ ->
-            if (property.name == "persist.adb.tcpip") {
+            if (property.name == "persist.vendor.bosch.usb2.mode") {
                 ExecOutcome(1, "Failed to set property")
             } else {
                 ExecOutcome(0, "")

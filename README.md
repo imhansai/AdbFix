@@ -1,7 +1,7 @@
 # AdbFix（adb修复）— ADB 5555 持久化 + Root 说明（星越L 25款 / 银河OS / ECARX 8155）
 
 > 适用：2025 款星越L（`KX11_A2`，`<设备序列号>`，Android 11 / SDK 30，`ecarx-userdebug 11`）。
-> 本文是 ADB / 5555 / root 的唯一说明文档；2026-12-16 实车验证。
+> 本文是 ADB / 5555 / root 的唯一说明文档；2026-12-16 实车验证，2026-12-25 精简验证。
 
 ## 作用
 开机自动让车机 `adbd` 监听 `5555`（ADB over TCP），并恢复 USB ADB 所需状态，免去每次开机手动：
@@ -16,10 +16,10 @@
 - 车机 `adbd` 的 TCP 监听由两个关键点控制：
   - `persist.adb.local_init=local_init_enable`（注意是**魔法字符串**，不是 `1/true`）
   - `service.adb.listen_addrs=tcp:5555`（运行期属性，重启后丢失）
-- 只写 `persist.adb.tcp.port=5555`、`persist.adb.tcpip=5555`，或执行 `adb tcpip 5555`，在 25 款上**都不足以**让 5555 监听；必须同时满足上面两点并重启 `adbd`。
+- 只写 `persist.adb.tcp.port=5555`、`persist.adb.tcpip=5555`，或执行 `adb tcpip 5555`，在 25 款上**都不足以**让 5555 监听；必须同时满足上面两点并重启 `adbd`。2026-12-25 精简验证确认 `persist.adb.tcp.port`、`persist.adb.tcpip`、`service.adb.tcp.port`、`persist.sv.debug.adb_enable`、`persist.sv.enable_adb_install` 均可移除。
 - 重启后 `service.adb.listen_addrs` 丢失，所以 5555 不会自动监听；本应用在 `BOOT_COMPLETED` 时：
-  1. 写入 `persist.*` 属性（`local_init`、`tcp.port`、USB2 peripheral、ADB 按钮可见、SV 调试属性等）
-  2. 写入 `service.adb.listen_addrs=tcp:5555`、`service.adb.tcp.port=5555`
+  1. 写入 5 项持久属性：`persist.adb.local_init=local_init_enable`、`persist.service.adb.button.visible=ON`、`persist.vendor.bosch.usb2.mode=peripheral`、`persist.sys.usb.config=diag,adb`、`persist.vendor.usb.config=diag,adb`
+  2. 写入 `service.adb.listen_addrs=tcp:5555`
   3. 执行 `setprop ctl.restart adbd`
 - 车机 `ro.debuggable=1`、SELinux 当前为 **Permissive**，普通应用可直接 `setprop` 和 `ctl.restart adbd`，所以本方案**不需要 root、不修改系统分区、不依赖 Magisk**。
 
@@ -60,9 +60,9 @@
 └── gradlew / gradle/wrapper/
 ```
 
-- 应用内命令清单在 `AdbFix.PROPERTIES`，顺序与下方手动命令一致（`ctl.restart adbd` 必须在最后）；实时检查与修复只把 11 个可回读属性作为 `CONFIG_PROPERTIES`，`ctl.restart` 作为独立的重启阶段。
-- 三阶段门禁与超时：先按顺序写入配置属性（单条 `setprop` 超时 2 秒，配置与重启命令总预算 3.5 秒，其中至少预留 800ms 给重启，超预算记为 `rc=-1` 并跳过）。配置阶段会尝试全部配置项（修复时为全部异常项），结束后只要任一项失败/超时/跳过，就**不重启 adbd、不进入验证**；全部配置成功才执行 `ctl.restart adbd`，重启失败/跳过同样不验证；配置与重启都成功后才在 3.5 秒窗口内轮询 `ss -ltn` 检查 5555 并回读属性。开机路径在端口监听时只回读 2 个关键属性，端口未监听时跳过回读；超时强杀后的收尾等待计入预算，最坏约 9 秒，在开机广播 `goAsync` 的 10 秒限制内；配置失败路径最坏约 4 秒。修复路径端口未监听仍回读全部 11 项属性，最坏约 13 秒，不受 `goAsync` 限制。
-- 实时检查与修复：打开界面或回到前台时调用 `AdbFix.inspect`，单次探测 5555 并回读全部 11 个配置属性，直接以当前实际值作为界面状态，不保存历史执行记录。点「尝试修复」时只写入属性不一致的项；仅当这些配置全部成功才重启 adbd，重启成功后一次回读全部 11 项属性作为最终状态（不再重复执行第二次实时检查）；配置或重启失败立即返回，不重启、不回读。开机广播执行完整 11 项配置并遵循同样的重启与验证门禁，但不写持久化记录。
+- 应用内命令清单在 `AdbFix.PROPERTIES`，顺序与下方手动命令一致（`ctl.restart adbd` 必须在最后）；实时检查与修复只把 6 个可回读属性作为 `CONFIG_PROPERTIES`，`ctl.restart` 作为独立的重启阶段。
+- 三阶段门禁与超时：先按顺序写入配置属性（单条 `setprop` 超时 2 秒，配置与重启命令总预算 3.5 秒，其中至少预留 800ms 给重启，超预算记为 `rc=-1` 并跳过）。配置阶段会尝试全部配置项（修复时为全部异常项），结束后只要任一项失败/超时/跳过，就**不重启 adbd、不进入验证**；全部配置成功才执行 `ctl.restart adbd`，重启失败/跳过同样不验证；配置与重启都成功后才在 3.5 秒窗口内轮询 `ss -ltn` 检查 5555 并回读属性。开机路径在端口监听时只回读 2 个关键属性，端口未监听时跳过回读；超时强杀后的收尾等待计入预算，最坏约 9 秒，在开机广播 `goAsync` 的 10 秒限制内；配置失败路径最坏约 4 秒。修复路径端口未监听仍回读全部 6 项属性，最坏约 12 秒，不受 `goAsync` 限制。
+- 实时检查与修复：打开界面或回到前台时调用 `AdbFix.inspect`，单次探测 5555 并回读全部 6 个配置属性，直接以当前实际值作为界面状态，不保存历史执行记录。点「尝试修复」时只写入属性不一致的项；仅当这些配置全部成功才重启 adbd，重启成功后一次回读全部 6 项属性作为最终状态（不再重复执行第二次实时检查）；配置或重启失败立即返回，不重启、不回读。开机广播执行完整 6 项配置并遵循同样的重启与验证门禁，但不写持久化记录。
 - 日志：logcat 标签 `AdbFix`；文件 `/data/data/biz.sixone.adbfix/files/adbfix.log`（单文件上限 64 KB，写满后转存为同目录 `adbfix.log.1`，只保留 1 份归档，最旧的自动删除，磁盘总占用不超过约 128 KB）。
 
 ## 手动命令（不用应用时 / 排查用）
@@ -72,16 +72,11 @@
 adb root    # 临时 root；也可用 su 0 执行同样的 setprop
 adb shell 'settings put global adb_enabled 1'
 adb shell 'setprop persist.adb.local_init local_init_enable'
-adb shell 'setprop persist.adb.tcp.port 5555'
-adb shell 'setprop persist.adb.tcpip 5555'
 adb shell 'setprop persist.service.adb.button.visible ON'
 adb shell 'setprop persist.vendor.bosch.usb2.mode peripheral'
-adb shell 'setprop persist.sv.debug.adb_enable 1'
-adb shell 'setprop persist.sv.enable_adb_install 1'
 adb shell 'setprop persist.sys.usb.config diag,adb'
 adb shell 'setprop persist.vendor.usb.config diag,adb'
 adb shell 'setprop service.adb.listen_addrs tcp:5555'
-adb shell 'setprop service.adb.tcp.port 5555'
 adb shell 'setprop ctl.restart adbd'
 # 等 4~6 秒
 adb shell 'ss -ltn | grep :5555'
@@ -93,7 +88,7 @@ adb shell 'ss -ltn | grep :5555'
 - `persist.adb.local_init` 只能是 `local_init_enable`；写成 `true`/`1`/`false` 都不生效。
 - `service.adb.listen_addrs` 不跨重启；应用的作用就是在每次开机时重放它和 `ctl.restart`。
 - `adb root` 后 `adbd` 以 root 启动的 `*:5037` 是本地 ADB **host server**（不是 transport）；不要拿 5037 当 5555 用。
-- `persist.adb.tls_server.enable` 保持原生默认 `1`（应用不写入，排查时可 `getprop` 确认）；`persist.adb.tcpip` 是应用管家配套属性，保留即可。
+- `persist.adb.tcp.port`、`persist.adb.tcpip`、`persist.sv.*`、`service.adb.tcp.port` 经 2026-12-25 实车验证均可移除，应用不再写入；遗留旧值不影响使用。`persist.adb.tls_server.enable` 保持系统原值（应用不写入）。
 - `settings put global adb_enabled 1` 用于确保系统 ADB 总开关开启，应用不写入（车机默认已开启）。
 
 ## 构建与安装
@@ -119,7 +114,7 @@ adb shell am broadcast -n biz.sixone.adbfix/.BootReceiver -a biz.sixone.adbfix.a
 - `local.properties`（指定本机 SDK 路径）与签名文件不入库，已在 `.gitignore` 中排除。
 
 ## 验证
-> **待实车验证（配置精简）**：连上车机后确认能否把配置清单精简为仅保留「启用 ADB（含工程模式 ADB 开关显示及启用）」与 5555 端口所需配置；实车验证前保留当前 11 项配置。
+> **2026-12-25 实车精简验证**：仅保留 6 项配置即可维持 USB ADB、工程模式 ADB 开关与 5555 监听；其余 5 项已移除。
 - 开机约 1 分钟后：`adb devices -l` 应同时出现 USB 序列号设备和 `车机IP:5555`；`adb connect <车机IP>:5555` 可用。
 - 车机上：`ss -ltn | grep :5555` 应看到 `*:5555`；SmartCabin 状态页显示 **端口开放**。
 - `ss -tnp | grep :5555` 应能看到 MapService（`hud_runtime_v2`）已连接 `127.0.0.1:5555`。
@@ -127,10 +122,10 @@ adb shell am broadcast -n biz.sixone.adbfix/.BootReceiver -a biz.sixone.adbfix.a
   - **布局**：内容区宽度 ≥1600dp 为 Material 3 双栏（左状态 / 右配置）；窄屏为可滚动单栏，配置清单与环境列表在高度不足时可滚动
   - **顶栏**：品牌徽标与「adb修复」
   - **左侧状态面板**：大字状态（`正在检查` 主色 / `已监听` 主色 / `部分生效` tertiary / `未监听` error / `正在修复` tertiary / `正在重启` 主色 / `正在验证` 青绿色 / `配置失败`、`重启失败` error）；健康时不显示操作按钮，端口未监听或配置属性异常时只显示单个主色 `尝试修复` 按钮（不再提供 `立即执行`）；检查、修复、重启、验证期间隐藏按钮并保留固定槽位；标题统一字号、头部固定高度、按钮槽位宽度固定，状态切换时标题、按钮与下方内容不跳动；下方为环境诊断标题、状态胶囊（`正常` / `不满足前提` / `部分未知` / `检测中`）及 `SELinux 模式`、`ro.debuggable`、`ro.build.type`、`Android 版本` 四行；任一项异常或无法读取时在该行数值后显示警告图标，点击图标弹窗查看该行详情（不再在面板底部集中显示说明）；环境诊断下方直接展示「外观」三项 `跟随系统` / `浅色` / `深色`，点击即时切换并持久化到 DataStore `adbfix_settings`
-  - **右侧配置面板**：标题「配置项」+ 说明 + `N / 11 正常`；11 条可回读属性单列显示（无数字序号、无 `ctl.restart` 行），每行左侧状态图标后紧邻显示等宽属性名与 `= 期望值`，右侧显示回读结果（`回读一致` / `回读不一致（实际值）` / `回读不一致（空）`）与状态（`正常` / `异常`）；检查期间显示 `检查中`，修复重试行按进度显示 `等待` / `执行中` / `已写入` / `失败` / `超时` / `已跳过`；端口监听由左侧大字单独体现
-  - **逐条修复与验证**：修复通过 `ApplyProgress` 逐条回放配置项写入进度（每步至少展示 150ms）；全部配置成功后进入 `正在重启`，再进入 `正在验证`：先轮询 5555 端口（至少展示 400ms），再逐项回读全部 11 个配置属性（每项至少展示 150ms），这次回读结果直接作为最终界面状态；配置项失败时直接显示 `配置失败` 和本次失败行（不重启、不回读），重启失败时显示 `重启失败` 并跳过验证
+  - **右侧配置面板**：标题「配置项」+ 说明 + `N / 6 正常`；6 条可回读属性单列显示（无数字序号、无 `ctl.restart` 行），每行左侧状态图标后紧邻显示等宽属性名与 `= 期望值`，右侧显示回读结果（`回读一致` / `回读不一致（实际值）` / `回读不一致（空）`）与状态（`正常` / `异常`）；检查期间显示 `检查中`，修复重试行按进度显示 `等待` / `执行中` / `已写入` / `失败` / `超时` / `已跳过`；端口监听由左侧大字单独体现
+  - **逐条修复与验证**：修复通过 `ApplyProgress` 逐条回放配置项写入进度（每步至少展示 150ms）；全部配置成功后进入 `正在重启`，再进入 `正在验证`：先轮询 5555 端口（至少展示 400ms），再逐项回读全部 6 个配置属性（每项至少展示 150ms），这次回读结果直接作为最终界面状态；配置项失败时直接显示 `配置失败` 和本次失败行（不重启、不回读），重启失败时显示 `重启失败` 并跳过验证
   - **进入与前台复查**：冷启动显示「正在检查」，等待同进程开机任务结束后实时检查；每次回到前台（`ON_RESUME`）静默复查，发现 adbd 停止、端口掉线或属性异常时更新为当前异常状态并显示 `尝试修复`。界面不再读取或保存历史执行记录；首次安装打开后同样以实时检查结果为准，有异常由用户点 `尝试修复`
-  - **尝试修复**：按实时检查结果只重写值不一致的配置属性；全部成功后才执行 `ctl.restart adbd`，重启成功后回读全部 11 项属性；仅端口未监听（11 项属性均正常）时直接重启并回读；配置或重启失败立即结束并保留本次结果供重试。无异常时不提供修复入口
+  - **尝试修复**：按实时检查结果只重写值不一致的配置属性；全部成功后才执行 `ctl.restart adbd`，重启成功后回读全部 6 项属性；仅端口未监听（6 项属性均正常）时直接重启并回读；配置或重启失败立即结束并保留本次结果供重试。无异常时不提供修复入口
   - **日志**：原始 `rc=`、命令输出与 `inspect` 检查结果只写日志；日志文件 `/data/data/biz.sixone.adbfix/files/adbfix.log`，logcat 标签 `AdbFix`
 
 ## Root / su 与安全边界（实车结论）
@@ -146,7 +141,7 @@ adb shell am broadcast -n biz.sixone.adbfix/.BootReceiver -a biz.sixone.adbfix.a
 
 ## 常见问题
 - **状态页仍显示“未连接”**：先看 `ss -ltn | grep :5555`；没有 5555 就检查 `getprop persist.adb.local_init` 是否 `local_init_enable`、`getprop service.adb.listen_addrs` 是否 `tcp:5555`；再看应用是否已安装且首次启动过（`pm list packages | grep adbfix`）。若应用被强行停止/未启动，BootReceiver 不会跑；打开一次应用或 `adb shell am start -n biz.sixone.adbfix/.MainActivity`。
-- **开机后 USB ADB 没有**：开机瞬间 USB ADB 会先出现，随后因应用重启 adbd 短暂断开约 20~40 秒，之后自动恢复；**不要拔插线**，等约 1 分钟。若仍没有，确认应用已首次启动、`getprop persist.vendor.bosch.usb2.mode` 为 `peripheral`、`getprop persist.service.adb.button.visible` 为 `ON`；必要时按“作用”里的手动步骤重开一次。
+- **开机后 USB ADB 没有**：开机瞬间 USB ADB 会先出现，随后因应用重启 adbd 短暂断开约 20~40 秒，之后自动恢复；**不要拔插线**，等约 1 分钟。若仍没有，确认应用已首次启动、`getprop persist.sys.usb.config` 与 `getprop persist.vendor.usb.config` 均为 `diag,adb`、`getprop persist.vendor.bosch.usb2.mode` 为 `peripheral`、`getprop persist.service.adb.button.visible` 为 `ON`；必要时按“作用”里的手动步骤重开一次。
 - **`adb root` 后看到 5037**：那是本地 host server，不是 ADB transport；5555 才是 MapService 用的，不要混淆。
 - **`adb tcpip 5555` 后仍不监听**：正常；25 款需要 `local_init_enable` + `service.adb.listen_addrs=tcp:5555`。
 - **SELinux 变成 Enforcing**：`setprop ctl.restart adbd` 可能被拒，本应用会失效；需改回 Permissive、或改用 root/系统级开机脚本，或回到手动开关方式。
@@ -161,10 +156,7 @@ adb uninstall biz.sixone.adbfix
 
 # 2) 清理 5555 相关属性（保留 USB ADB 的手动开关属性）
 adb shell 'setprop persist.adb.local_init ""'
-adb shell 'setprop persist.adb.tcp.port -1'
-adb shell 'setprop persist.adb.tcpip -1'
 adb shell 'setprop service.adb.listen_addrs ""'
-adb shell 'setprop service.adb.tcp.port -1'
 adb shell 'setprop ctl.restart adbd'
 ```
 - 重启后确认 5555 不再监听；`adb unroot` + 重启可撤销临时 root。
