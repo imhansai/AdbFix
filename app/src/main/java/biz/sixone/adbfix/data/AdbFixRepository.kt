@@ -10,6 +10,9 @@ interface AdbFixRepository {
     fun inspect(): AdbFix.LiveState
     fun repair(state: AdbFix.LiveState, onProgress: (ApplyProgress) -> Unit): AdbFix.RepairOutcome
     fun probeEnvironment(): EnvironmentInfo
+
+    /** 端口未恢复时按需读取系统 ADB 总开关；未知返回 null。 */
+    fun probeAdbEnabled(): Boolean?
 }
 
 class DefaultAdbFixRepository(context: Context) : AdbFixRepository {
@@ -23,4 +26,6 @@ class DefaultAdbFixRepository(context: Context) : AdbFixRepository {
     ): AdbFix.RepairOutcome = AdbFix.repair(appContext, state, onProgress)
 
     override fun probeEnvironment(): EnvironmentInfo = AdbFix.probeEnvironment()
+
+    override fun probeAdbEnabled(): Boolean? = AdbFix.probeAdbEnabled()
 }

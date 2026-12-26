@@ -36,6 +36,13 @@ class EnvironmentProbe(
         androidRelease = query(listOf(AdbFixEngine.GETPROP, "ro.build.version.release")),
     )
 
+    /** 仅在需要时读取系统 ADB 总开关；返回 null 表示未知。 */
+    fun readAdbEnabled(): Boolean? = when (query(listOf(SETTINGS, "get", "global", "adb_enabled"))) {
+        "1" -> true
+        "0" -> false
+        else -> null
+    }
+
     private fun query(argv: List<String>): String = try {
         val outcome = runner.run(argv, timeoutMs)
         if (outcome.exitCode == 0) {
@@ -52,5 +59,6 @@ class EnvironmentProbe(
 
     companion object {
         const val GETENFORCE = "/system/bin/getenforce"
+        const val SETTINGS = "/system/bin/settings"
     }
 }

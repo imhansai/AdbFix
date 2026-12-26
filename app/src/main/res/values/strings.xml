@@ -31,6 +31,8 @@
     <string name="hero_desc_partial">部分配置项未生效，可尝试修复</string>
     <string name="hero_desc_port_down_props_ok">配置属性均正常，但端口未监听，可尝试修复</string>
     <string name="hero_desc_not_listening">配置存在异常且端口未监听，可尝试修复</string>
+    <string name="hero_desc_repair_port_down">已重启 adbd，但 5555 仍未监听</string>
+    <string name="hero_desc_repair_port_down_adb_off">已重启 adbd，但 5555 未监听；ADB 总开关关闭</string>
     <string name="action_repair">尝试修复</string>
 
     <string name="diagnostics_title">环境诊断</string>
@@ -51,6 +53,8 @@
     <string name="diag_warning_debuggable_unknown">无法读取 ro.debuggable（探测失败或返回空值），请检查该属性。</string>
     <string name="diag_warning_build_type_unknown">无法读取 ro.build.type，请检查该属性。</string>
     <string name="diag_warning_android_unknown">无法读取 Android 版本，请检查该属性。</string>
+    <string name="adb_switch_off_title">ADB 总开关关闭</string>
+    <string name="adb_switch_off_detail">系统 ADB 总开关（adb_enabled）当前为 0，adbd 无法监听 5555。请先在系统设置中开启 ADB，或通过 adb 执行 settings put global adb_enabled 1，然后再次点击「尝试修复」。</string>
     <string name="dialog_close">关闭</string>
     <string name="value_placeholder">—</string>
 
@@ -73,4 +77,22 @@
     <string name="verify_readback_ok">回读一致</string>
     <string name="verify_readback_fail">回读不一致（%1$s）</string>
     <string name="verify_readback_fail_empty">回读不一致（空）</string>
+
+    <!-- 三阶段执行流程 -->
+    <string name="stage_config">配置写入</string>
+    <string name="stage_restart">重启 adbd</string>
+    <string name="stage_verify">验证回读</string>
+    <string name="stage_wait_trigger">等待触发</string>
+    <string name="stage_config_active">写入异常项</string>
+    <string name="stage_config_done">配置已就绪</string>
+    <string name="stage_config_failed">写入失败</string>
+    <string name="stage_restart_pending">等待配置</string>
+    <string name="stage_restart_active">正在重启</string>
+    <string name="stage_restart_done">已重启</string>
+    <string name="stage_restart_failed">重启失败</string>
+    <string name="stage_verify_pending">等待重启</string>
+    <string name="stage_verify_port">检查端口</string>
+    <string name="stage_verify_readback">逐项回读</string>
+    <string name="stage_verify_done">5555 已就绪</string>
+    <string name="stage_skipped">已跳过</string>
 </resources>

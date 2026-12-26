@@ -31,12 +31,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** 最近一次修复完成后端口仍未恢复的提示；仅当前会话有效，不持久化。 */
+data class RepairNotice(val adbEnabled: Boolean?)
+
 sealed interface MainUiState {
     /** 正在首次实时检查当前状态。 */
     data object Checking : MainUiState
 
-    /** 当前实时检查结果。 */
-    data class Ready(val state: AdbFix.LiveState) : MainUiState
+    /** 当前实时检查结果；[repairNotice] 仅在刚结束的修复未恢复端口时存在。 */
+    data class Ready(
+        val state: AdbFix.LiveState,
+        val repairNotice: RepairNotice? = null,
+    ) : MainUiState
 
     /** 正在修复异常项；[base] 为修复前的状态，供未重试行与说明使用。 */
     data class Repairing(
@@ -68,6 +74,7 @@ class MainViewModel(
 ) : ViewModel() {
     private var inspectJob: Job? = null
     private var repairJob: Job? = null
+    private var environmentJob: Job? = null
 
     private val _uiState = MutableStateFlow<MainUiState>(MainUiState.Checking)
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -85,9 +92,10 @@ class MainViewModel(
         startInspect()
     }
 
-    /** 每次回到前台静默复查；修复或检查进行中时忽略。 */
+    /** 每次回到前台并行刷新环境诊断并静默复查；修复进行中时忽略。 */
     fun onForeground() {
         if (_uiState.value is MainUiState.Repairing) return
+        refreshEnvironment()
         if (inspectJob?.isActive == true) return
         startInspect(keepCurrent = true)
     }
@@ -217,7 +225,12 @@ class MainViewModel(
                 if (repairOutcome != null) {
                     when (repairOutcome) {
                         is AdbFix.RepairOutcome.Completed -> {
-                            _uiState.value = MainUiState.Ready(repairOutcome.state)
+                            val notice = if (repairOutcome.state.listening) {
+                                null
+                            } else {
+                                RepairNotice(adbEnabled = probeAdbEnabled())
+                            }
+                            _uiState.value = MainUiState.Ready(repairOutcome.state, notice)
                         }
 
                         is AdbFix.RepairOutcome.Failed -> {
@@ -279,16 +292,29 @@ class MainViewModel(
     }
 
     private fun refreshEnvironment() {
-        viewModelScope.launch {
-            _environment.value = try {
-                withContext(ioDispatcher) { adbFix.probeEnvironment() }
+        if (environmentJob?.isActive == true) return
+        val job = viewModelScope.launch {
+            try {
+                _environment.value = withContext(ioDispatcher) { adbFix.probeEnvironment() }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                // 探测失败时保留上次有效结果，避免界面闪烁为未知。
                 log("probe environment failed: $t")
-                null
+            } finally {
+                if (environmentJob === coroutineContext[Job]) environmentJob = null
             }
         }
+        environmentJob = job
+    }
+
+    private suspend fun probeAdbEnabled(): Boolean? = try {
+        withContext(ioDispatcher) { adbFix.probeAdbEnabled() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        log("probe adb_enabled failed: $t")
+        null
     }
 
     companion object {

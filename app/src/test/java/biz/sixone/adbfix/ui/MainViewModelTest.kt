@@ -105,6 +105,24 @@ class MainViewModelTest {
     }
 
     @Test
+    fun `foreground refreshes environment diagnostics`() = runTest(dispatcher) {
+        val updated = EnvironmentInfo("Enforcing", "0", "user", "11")
+        val repository = FakeAdbFixRepository(
+            environment,
+            listOf(passedLiveState("2026-12-24 12:00:00")),
+        )
+        val viewModel = createViewModel(TestScope(dispatcher.scheduler), repository = repository)
+        runCurrent()
+        assertEquals(environment, viewModel.environment.value)
+
+        repository.nextEnvironment = updated
+        viewModel.onForeground()
+        runCurrent()
+        assertEquals(updated, viewModel.environment.value)
+        assertEquals(2, repository.environmentCalls)
+    }
+
+    @Test
     fun `waits for background receiver run before inspecting`() = runTest(dispatcher) {
         val state = passedLiveState("2026-12-24 12:00:00")
         val repository = FakeAdbFixRepository(environment, listOf(state))
@@ -170,6 +188,8 @@ class MainViewModelTest {
         advanceUntilIdle()
         val ready = viewModel.uiState.value as MainUiState.Ready
         assertEquals(fresh, ready.state)
+        assertNull(ready.repairNotice)
+        assertEquals(0, repository.adbEnabledCalls)
         assertEquals(1, repository.repairCalls)
         assertEquals(
             listOf("persist.adb.local_init", "persist.vendor.bosch.usb2.mode"),
@@ -244,6 +264,36 @@ class MainViewModelTest {
 
         advanceUntilIdle()
         assertEquals(fresh, (viewModel.uiState.value as MainUiState.Ready).state)
+    }
+
+    @Test
+    fun `repair completing with port still down shows notice and checks adb switch`() = runTest(dispatcher) {
+        val base = liveState(
+            timestamp = "2026-12-24 12:00:00",
+            mismatches = mapOf(0 to "true"),
+            listening = false,
+        )
+        val stillDown = liveState(
+            timestamp = "2026-12-24 12:05:00",
+            listening = false,
+        )
+        val repository = FakeAdbFixRepository(environment, listOf(base), repairResult = stillDown)
+        repository.adbEnabled = false
+        val viewModel = createViewModel(TestScope(dispatcher.scheduler), repository = repository)
+        runCurrent()
+
+        viewModel.repair()
+        advanceUntilIdle()
+
+        val ready = viewModel.uiState.value as MainUiState.Ready
+        assertEquals(stillDown, ready.state)
+        assertEquals(RepairNotice(adbEnabled = false), ready.repairNotice)
+        assertEquals(1, repository.adbEnabledCalls)
+
+        // 回到前台重新检查后清除一次性提示。
+        viewModel.onForeground()
+        runCurrent()
+        assertNull((viewModel.uiState.value as MainUiState.Ready).repairNotice)
     }
 
     @Test
@@ -379,6 +429,12 @@ class MainViewModelTest {
             private set
         var repairCalls = 0
             private set
+        var environmentCalls = 0
+            private set
+        var adbEnabledCalls = 0
+            private set
+        var nextEnvironment: EnvironmentInfo? = null
+        var adbEnabled: Boolean? = null
         val repairedProperties = mutableListOf<AdbFix.Property>()
 
         override fun inspect(): AdbFix.LiveState {
@@ -419,7 +475,7 @@ class MainViewModelTest {
             }
             onProgress(ApplyProgress.VerificationStarted)
             onProgress(ApplyProgress.PortCheckStarted)
-            onProgress(ApplyProgress.PortChecked(listening = true, attempts = 1))
+            onProgress(ApplyProgress.PortChecked(listening = repairResult.listening, attempts = 1))
             AdbFix.CONFIG_PROPERTIES.forEach { property ->
                 onProgress(ApplyProgress.ReadbackStarted(property))
                 onProgress(ApplyProgress.ReadbackFinished(AdbFix.PropCheck(property, property.value)))
@@ -427,7 +483,20 @@ class MainViewModelTest {
             return AdbFix.RepairOutcome.Completed(repairResult)
         }
 
-        override fun probeEnvironment(): EnvironmentInfo = environment
+        override fun probeEnvironment(): EnvironmentInfo {
+            environmentCalls++
+            val next = nextEnvironment
+            if (next != null) {
+                nextEnvironment = null
+                return next
+            }
+            return environment
+        }
+
+        override fun probeAdbEnabled(): Boolean? {
+            adbEnabledCalls++
+            return adbEnabled
+        }
     }
 
     private class FakeSettings : AppSettingsRepository {

@@ -101,4 +101,25 @@ class EnvironmentProbeTest {
         assertEquals("value", info.debugBuild)
         assertEquals("value", info.buildType)
     }
+
+    @Test
+    fun `readAdbEnabled parses settings output and tolerates unknown values`() {
+        var output = "1\n"
+        val expected = listOf(EnvironmentProbe.SETTINGS, "get", "global", "adb_enabled")
+        val runner = FakeRunner { argv ->
+            assertEquals(expected, argv)
+            ExecOutcome(0, output)
+        }
+        val probe = EnvironmentProbe(runner)
+
+        assertEquals(true, probe.readAdbEnabled())
+        output = "0\n"
+        assertEquals(false, probe.readAdbEnabled())
+        output = "null\n"
+        assertNull(probe.readAdbEnabled())
+        output = ""
+        assertNull(probe.readAdbEnabled())
+        assertEquals(4, runner.calls.size)
+        assertTrue(runner.calls.all { it.second == 1_000L })
+    }
 }

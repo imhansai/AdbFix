@@ -1,5 +1,6 @@
 package biz.sixone.adbfix.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,16 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.AutoFixHigh
@@ -36,8 +34,8 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,6 +73,12 @@ private data class EnvRowData(
 
 private data class EnvDetail(val title: String, val detail: String)
 
+private data class HeroTone(
+    val accent: Color,
+    val container: Color,
+    val content: Color,
+)
+
 @Composable
 fun StatusPane(
     state: AdbFix.LiveState?,
@@ -90,6 +94,7 @@ fun StatusPane(
     appearance: AppearanceMode,
     onAppearanceChange: (AppearanceMode) -> Unit,
     onRepair: (() -> Unit)?,
+    repairNotice: RepairNotice? = null,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
@@ -99,15 +104,17 @@ fun StatusPane(
     val busy = checking || repairing
     val passed = !checking && !failed && state?.passed == true
     val listening = !checking && !failed && state?.listening == true
-    val titleColor = when {
-        checking -> scheme.primary
-        failed -> scheme.error
-        repairing && verifying -> verifyColor
-        repairing && restarting -> scheme.primary
-        repairing -> scheme.tertiary
-        passed -> scheme.primary
-        listening -> scheme.tertiary
-        else -> scheme.error
+    val noticeActive = repairNotice != null && !checking && !failed && !repairing
+    val adbSwitchOff = noticeActive && repairNotice?.adbEnabled == false
+    val tone = when {
+        checking -> HeroTone(scheme.primary, scheme.primaryContainer, scheme.onPrimaryContainer)
+        failed -> HeroTone(scheme.error, scheme.errorContainer, scheme.onErrorContainer)
+        repairing && verifying -> HeroTone(scheme.secondary, scheme.secondaryContainer, scheme.onSecondaryContainer)
+        repairing && restarting -> HeroTone(scheme.primary, scheme.primaryContainer, scheme.onPrimaryContainer)
+        repairing -> HeroTone(scheme.tertiary, scheme.tertiaryContainer, scheme.onTertiaryContainer)
+        passed -> HeroTone(scheme.primary, scheme.primaryContainer, scheme.onPrimaryContainer)
+        listening -> HeroTone(scheme.tertiary, scheme.tertiaryContainer, scheme.onTertiaryContainer)
+        else -> HeroTone(scheme.error, scheme.errorContainer, scheme.onErrorContainer)
     }
     val headline = when {
         checking -> stringResource(R.string.hero_state_loading)
@@ -145,6 +152,8 @@ fun StatusPane(
             stringResource(R.string.hero_desc_verifying_readback_generic)
         repairing && restarting -> stringResource(R.string.hero_desc_restarting)
         repairing -> stringResource(R.string.hero_desc_repairing)
+        noticeActive && adbSwitchOff -> stringResource(R.string.hero_desc_repair_port_down_adb_off)
+        noticeActive -> stringResource(R.string.hero_desc_repair_port_down)
         passed -> stringResource(R.string.hero_desc_success)
         listening -> stringResource(R.string.hero_desc_partial)
         propsOk -> stringResource(R.string.hero_desc_port_down_props_ok)
@@ -172,6 +181,8 @@ fun StatusPane(
     }
     val unknown = stringResource(R.string.diag_unknown)
     val placeholder = stringResource(R.string.value_placeholder)
+    val adbSwitchOffTitle = stringResource(R.string.adb_switch_off_title)
+    val adbSwitchOffDetail = stringResource(R.string.adb_switch_off_detail)
     val selinuxWarning = if (environment == null) {
         null
     } else {
@@ -243,67 +254,100 @@ fun StatusPane(
     )
     var selectedWarning by remember { mutableStateOf<EnvDetail?>(null) }
 
-    Surface(modifier = modifier, shape = RoundedCornerShape(28.dp), color = scheme.surfaceContainerLow) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(32.dp),
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+    ) {
         Column(
             modifier = (if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
-                .padding(horizontal = 28.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = 20.dp),
         ) {
             // 固定头部高度与按钮槽位：状态切换时标题、按钮和下方内容不跳动。
-            val actionWidth = 132.dp
-            val actionHeight = 64.dp
-            Row(
-                modifier = Modifier.fillMaxWidth().height(84.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                modifier = Modifier.fillMaxWidth().height(152.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = tone.container,
+                contentColor = tone.content,
             ) {
-                Text(
-                    text = headline,
-                    fontSize = 62.sp,
-                    lineHeight = 72.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-1).sp,
-                    color = titleColor,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(12.dp))
-                when {
-                    busy || onRepair == null -> Spacer(Modifier.width(actionWidth))
-                    else -> Button(
-                        onClick = onRepair,
-                        modifier = Modifier.width(actionWidth).height(actionHeight),
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = scheme.primary,
-                            contentColor = scheme.onPrimary,
-                        ),
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 22.dp, vertical = 20.dp),
                     ) {
-                        Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(62.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = headline,
+                                fontSize = 50.sp,
+                                lineHeight = 58.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.5).sp,
+                                color = tone.accent,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            when {
+                                busy || onRepair == null -> Spacer(Modifier.width(132.dp).height(56.dp))
+                                else -> Button(
+                                    onClick = onRepair,
+                                    modifier = Modifier.width(132.dp).height(56.dp),
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = scheme.primary,
+                                        contentColor = scheme.onPrimary,
+                                    ),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.AutoFixHigh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_repair),
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = stringResource(R.string.action_repair),
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = description,
+                            fontSize = 18.sp,
+                            lineHeight = 26.sp,
+                            color = tone.content.copy(alpha = 0.86f),
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (busy) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(3.dp),
+                            color = tone.accent,
+                            trackColor = Color.Transparent,
                         )
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = description,
-                fontSize = 20.sp,
-                lineHeight = 28.sp,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            HorizontalDivider(
-                color = scheme.outlineVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(top = 14.dp, bottom = 12.dp),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = stringResource(R.string.diagnostics_title),
                     fontSize = 23.sp,
@@ -311,6 +355,25 @@ fun StatusPane(
                     color = scheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+                if (adbSwitchOff) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) {
+                                selectedWarning = EnvDetail(adbSwitchOffTitle, adbSwitchOffDetail)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WarningAmber,
+                            contentDescription = stringResource(R.string.diag_warning_details),
+                            tint = scheme.tertiary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(2.dp))
+                }
                 Surface(shape = CircleShape, color = stateContainer, contentColor = stateContent) {
                     Row(
                         modifier = Modifier.padding(horizontal = 13.dp, vertical = 4.dp),
@@ -327,31 +390,35 @@ fun StatusPane(
                     }
                 }
             }
-            val onWarningClick: (EnvRowData) -> Unit = { row ->
-                row.warning?.let { selectedWarning = EnvDetail(row.label, it.detail) }
-            }
-            if (compact) {
-                EnvSection(
-                    envRows = envRows,
-                    appearance = appearance,
-                    onWarningClick = onWarningClick,
-                    onAppearanceChange = onAppearanceChange,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                )
-            } else {
-                Box(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    EnvSection(
-                        envRows = envRows,
-                        appearance = appearance,
-                        onWarningClick = onWarningClick,
-                        onAppearanceChange = onAppearanceChange,
-                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    )
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                envRows.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(104.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        pair.forEach { row ->
+                            EnvTile(
+                                row = row,
+                                onWarningClick = {
+                                    row.warning?.let { selectedWarning = EnvDetail(row.label, it.detail) }
+                                },
+                                modifier = Modifier.weight(1f).fillMaxSize(),
+                            )
+                        }
+                    }
                 }
             }
+            if (compact) {
+                Spacer(Modifier.height(16.dp))
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            AppearanceSelector(
+                appearance = appearance,
+                onSelect = onAppearanceChange,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 
@@ -390,21 +457,72 @@ fun StatusPane(
 }
 
 @Composable
-private fun EnvSection(
-    envRows: List<EnvRowData>,
-    appearance: AppearanceMode,
-    onWarningClick: (EnvRowData) -> Unit,
-    onAppearanceChange: (AppearanceMode) -> Unit,
+private fun EnvTile(
+    row: EnvRowData,
+    onWarningClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier) {
-        EnvList(envRows = envRows, onWarningClick = onWarningClick, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(14.dp))
-        AppearanceSelector(
-            appearance = appearance,
-            onSelect = onAppearanceChange,
-            modifier = Modifier.fillMaxWidth(),
-        )
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = scheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = row.icon,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = row.label,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = row.value,
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = row.valueColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (row.warning != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onWarningClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WarningAmber,
+                            contentDescription = stringResource(R.string.diag_warning_details),
+                            tint = row.warning.tint,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.width(4.dp))
+                }
+            }
+        }
     }
 }
 
@@ -416,18 +534,22 @@ private fun AppearanceSelector(
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Icon(
                 imageVector = Icons.Outlined.Palette,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.appearance_title),
-                fontSize = 19.sp,
-                color = scheme.onSurface,
+                fontSize = 18.sp,
+                color = scheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium,
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -446,7 +568,7 @@ private fun AppearanceSelector(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(CircleShape)
                         .background(if (selected) scheme.primary else scheme.surfaceContainerHigh)
                         .selectable(
                             selected = selected,
@@ -472,80 +594,6 @@ private fun AppearanceSelector(
                         maxLines = 1,
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EnvList(
-    envRows: List<EnvRowData>,
-    onWarningClick: (EnvRowData) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Column(modifier = modifier) {
-        envRows.forEachIndexed { index, row ->
-            EnvRow(
-                row = row,
-                onWarningClick = { onWarningClick(row) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-            )
-            if (index < envRows.lastIndex) {
-                HorizontalDivider(color = scheme.outlineVariant, thickness = 1.dp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun EnvRow(row: EnvRowData, onWarningClick: () -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(scheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(row.icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = row.label,
-            fontSize = 19.sp,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = row.value,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = row.valueColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (row.warning != null) {
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onWarningClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.WarningAmber,
-                    contentDescription = stringResource(R.string.diag_warning_details),
-                    tint = row.warning.tint,
-                    modifier = Modifier.size(22.dp),
-                )
             }
         }
     }

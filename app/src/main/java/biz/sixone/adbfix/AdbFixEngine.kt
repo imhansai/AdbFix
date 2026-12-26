@@ -80,8 +80,7 @@ class AdbFixEngine(
         }
     }
 
-    /** 阻塞执行完整配置（全部配置属性 → 重启 adbd → 验证）；带锁，多入口并发触发时串行。 */
-    @Synchronized
+    /** 阻塞执行完整配置（全部配置属性 → 重启 adbd → 验证）；生产入口由 [AdbFix.apply] 串行。 */
     fun apply(): AdbFix.Result {
         val timestamp = AdbFix.formatTimestamp()
         log("=== apply $timestamp properties=${AdbFix.CONFIG_PROPERTIES.size} ===")
@@ -107,7 +106,6 @@ class AdbFixEngine(
     }
 
     /** 修复指定配置属性：配置全部成功 → 重启 adbd → 回读全部配置属性；前置阶段失败即返回。 */
-    @Synchronized
     fun repair(properties: List<AdbFix.Property>): AdbFix.RepairOutcome {
         require(properties.all { it in AdbFix.CONFIG_PROPERTIES }) { "unknown config property" }
         val timestamp = AdbFix.formatTimestamp()
@@ -141,7 +139,6 @@ class AdbFixEngine(
     }
 
     /** 单次实时检查：探测 5555 端口并回读全部配置属性；不等待 adbd 重启。 */
-    @Synchronized
     fun inspect(): AdbFix.LiveState {
         val timestamp = AdbFix.formatTimestamp()
         val startNanos = nanoTime()

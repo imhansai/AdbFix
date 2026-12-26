@@ -9,6 +9,8 @@ import java.util.Locale
 
 /**
  * ADB 5555 持久化门面：常量、模型与日志；流程见 [AdbFixEngine]。
+ * [apply]、[inspect]、[repair] 都使用本单例对象的 `@Synchronized` 锁，
+ * 开机广播、手动广播与界面操作在进程内串行执行，避免并发重启 adbd 或交叉回读。
  * 实车前提：`persist.adb.local_init=local_init_enable`，`service.adb.listen_addrs` 每次开机重放并重启 adbd，
  * 且 ro.debuggable=1、SELinux Permissive（普通应用可直接 setprop）。
  */
@@ -177,6 +179,9 @@ object AdbFix {
 
     /** 阻塞读取环境诊断，调用方需在 IO 线程。 */
     fun probeEnvironment(): EnvironmentInfo = EnvironmentProbe(ProcessCommandRunner()).probe()
+
+    /** 阻塞读取系统 ADB 总开关（adb_enabled）；返回 null 表示未知。 */
+    fun probeAdbEnabled(): Boolean? = EnvironmentProbe(ProcessCommandRunner()).readAdbEnabled()
 
     @Synchronized
     private fun log(context: Context, line: String) {

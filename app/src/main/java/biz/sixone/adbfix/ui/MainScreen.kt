@@ -93,6 +93,7 @@ fun MainContent(
     }
     val repairing = repairingState != null
     val failed = failedState != null
+    val repairNotice = (state as? MainUiState.Ready)?.repairNotice
     val restarting = repairingState?.restarting == true
     val verifying = repairingState?.verifying == true
     val portChecked = repairingState?.portChecked == true
@@ -122,7 +123,7 @@ fun MainContent(
                 if (wide) {
                     Row(
                         modifier = Modifier.fillMaxWidth().weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(22.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
                         StatusPane(
                             state = baseState,
@@ -134,18 +135,23 @@ fun MainContent(
                             finalChecking = finalChecking,
                             portChecked = portChecked,
                             activeReadback = activeReadback,
+                            repairNotice = repairNotice,
                             environment = environment,
                             appearance = appearance,
                             onAppearanceChange = onAppearanceChange,
                             onRepair = if (canRepair) onRepair else null,
-                            modifier = Modifier.width(600.dp).fillMaxHeight(),
+                            modifier = Modifier.width(560.dp).fillMaxHeight(),
                         )
                         ConfigPane(
                             state = baseState,
                             results = results,
                             activeIndex = activeIndex,
                             attempting = repairing || failed,
+                            restarting = restarting,
                             verifying = verifying,
+                            failed = failed,
+                            restartFailed = failedState?.restartFailed == true,
+                            portChecked = portChecked,
                             activeReadback = activeReadback,
                             verifiedNames = verifiedNames,
                             checks = checks,
@@ -170,6 +176,7 @@ fun MainContent(
                             finalChecking = finalChecking,
                             portChecked = portChecked,
                             activeReadback = activeReadback,
+                            repairNotice = repairNotice,
                             environment = environment,
                             appearance = appearance,
                             onAppearanceChange = onAppearanceChange,
@@ -182,7 +189,11 @@ fun MainContent(
                             results = results,
                             activeIndex = activeIndex,
                             attempting = repairing || failed,
+                            restarting = restarting,
                             verifying = verifying,
+                            failed = failed,
+                            restartFailed = failedState?.restartFailed == true,
+                            portChecked = portChecked,
                             activeReadback = activeReadback,
                             verifiedNames = verifiedNames,
                             checks = checks,
