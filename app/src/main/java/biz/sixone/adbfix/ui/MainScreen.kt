@@ -60,6 +60,10 @@ fun MainScreen(viewModel: MainViewModel) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    if (state is MainUiState.Checking) {
+        LaunchScreen()
+        return
+    }
     MainContent(
         state = state,
         environment = environment,

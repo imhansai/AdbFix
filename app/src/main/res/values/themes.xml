@@ -10,4 +10,9 @@
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <item name="android:windowNoTitle">true</item>
     </style>
+
+    <!-- 冷启动窗口只铺底色，启动内容由 Compose 展示。 -->
+    <style name="Theme.AdbFix.Launch" parent="Theme.AdbFix">
+        <item name="android:windowBackground">@color/launch_background</item>
+    </style>
 </resources>

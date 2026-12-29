@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_background">#FFFBFE</color>
+    <!-- 冷启动窗口与 Compose 启动页共用的品牌紫底色。 -->
+    <color name="launch_background">#5A3DD8</color>
     <color name="ic_launcher_background">#5A3DD8</color>
 </resources>

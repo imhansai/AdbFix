@@ -103,13 +103,9 @@ object AdbFix {
                 checks.all { it.passed }
     }
 
-    /** 经实车精简验证后的最小配置集，按写入顺序排列。 */
+    /** 实车验证的最小配置集：仅开启 local_init 并指定 5555 监听地址。 */
     val CONFIG_PROPERTIES: List<Property> = listOf(
         Property("persist.adb.local_init", "local_init_enable"),
-        Property("persist.service.adb.button.visible", "ON"),
-        Property("persist.vendor.bosch.usb2.mode", "peripheral"),
-        Property("persist.sys.usb.config", "diag,adb"),
-        Property("persist.vendor.usb.config", "diag,adb"),
         Property("service.adb.listen_addrs", "tcp:5555"),
     )
 

@@ -163,7 +163,7 @@ class MainViewModelTest {
     fun `repair replays only abnormal properties then shows fresh live state`() = runTest(dispatcher) {
         val base = liveState(
             timestamp = "2026-12-24 12:00:00",
-            mismatches = mapOf(0 to "true", 2 to "host"),
+            mismatches = mapOf(0 to "true", 1 to "tcp:5554"),
             listening = false,
         )
         val fresh = passedLiveState("2026-12-24 12:05:00")
@@ -181,9 +181,9 @@ class MainViewModelTest {
         advanceTimeBy(MIN_STEP)
         runCurrent()
         val second = viewModel.uiState.value as MainUiState.Repairing
-        assertEquals(2, second.activeIndex)
+        assertEquals(1, second.activeIndex)
         assertEquals(AdbFix.PropertyStatus.Success, second.results[0]?.status)
-        assertNull(second.results[2])
+        assertNull(second.results[1])
 
         advanceUntilIdle()
         val ready = viewModel.uiState.value as MainUiState.Ready
@@ -192,7 +192,7 @@ class MainViewModelTest {
         assertEquals(0, repository.adbEnabledCalls)
         assertEquals(1, repository.repairCalls)
         assertEquals(
-            listOf("persist.adb.local_init", "persist.vendor.bosch.usb2.mode"),
+            listOf("persist.adb.local_init", "service.adb.listen_addrs"),
             repository.repairedProperties.map { it.name },
         )
     }
@@ -300,7 +300,7 @@ class MainViewModelTest {
     fun `repair config failure shows failed rows without re-inspecting`() = runTest(dispatcher) {
         val base = liveState(
             timestamp = "2026-12-24 12:00:00",
-            mismatches = mapOf(0 to "true", 2 to "host"),
+            mismatches = mapOf(0 to "true", 1 to "tcp:5554"),
             listening = false,
         )
         val repository = FakeAdbFixRepository(environment, listOf(base), configFailure = true)
@@ -312,12 +312,12 @@ class MainViewModelTest {
         val failed = viewModel.uiState.value as MainUiState.RepairFailed
         assertEquals(base, failed.base)
         assertEquals(AdbFix.PropertyStatus.Failed, failed.results[0]?.status)
-        assertEquals(AdbFix.PropertyStatus.Success, failed.results[2]?.status)
+        assertEquals(AdbFix.PropertyStatus.Success, failed.results[1]?.status)
         assertFalse(failed.restartFailed)
         assertEquals(1, repository.repairCalls)
         assertEquals(1, repository.inspectCalls)
         assertEquals(
-            listOf("persist.adb.local_init", "persist.vendor.bosch.usb2.mode"),
+            listOf("persist.adb.local_init", "service.adb.listen_addrs"),
             repository.repairedProperties.map { it.name },
         )
     }

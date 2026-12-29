@@ -11,16 +11,12 @@ class AdbFixTest {
         assertEquals(
             listOf(
                 "persist.adb.local_init",
-                "persist.service.adb.button.visible",
-                "persist.vendor.bosch.usb2.mode",
-                "persist.sys.usb.config",
-                "persist.vendor.usb.config",
                 "service.adb.listen_addrs",
             ),
             AdbFix.CONFIG_PROPERTIES.map { it.name },
         )
-        assertEquals(7, AdbFix.PROPERTIES.size)
-        assertEquals(6, AdbFix.CONFIG_PROPERTIES.size)
+        assertEquals(3, AdbFix.PROPERTIES.size)
+        assertEquals(2, AdbFix.CONFIG_PROPERTIES.size)
         assertEquals(
             AdbFix.Property("persist.adb.local_init", "local_init_enable"),
             AdbFix.PROPERTIES.first(),
@@ -34,7 +30,7 @@ class AdbFixTest {
             AdbFix.PROPERTIES.last(),
         )
         assertEquals(AdbFix.PROPERTIES.last(), AdbFix.RESTART_ACTION)
-        assertEquals(7, AdbFix.PROPERTIES.map { it.name }.distinct().size)
+        assertEquals(3, AdbFix.PROPERTIES.map { it.name }.distinct().size)
         assertFalse("ctl.restart" in AdbFix.CONFIG_PROPERTIES.map { it.name })
     }
 
