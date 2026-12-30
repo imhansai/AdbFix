@@ -63,6 +63,8 @@
     <string name="config_caption">检查当前属性值，修复时按顺序写入并重启 adbd</string>
     <string name="config_count">%1$d / %2$d 正常</string>
     <string name="config_value_format">= %1$s</string>
+    <string name="prop_title_local_init">本地初始化</string>
+    <string name="prop_title_listen_addrs">监听地址</string>
     <string name="prop_status_checking">检查中</string>
     <string name="prop_status_ok">正常</string>
     <string name="prop_status_abnormal">异常</string>

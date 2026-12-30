@@ -15,13 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.HourglassEmpty
@@ -40,7 +39,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +54,14 @@ private enum class RowPhase { Checking, Ok, Abnormal, Pending, Running, Written,
 private enum class FlowStage { Idle, Standby, Config, Restart, Verify, Done, ConfigFailed, RestartFailed }
 
 private enum class StagePhase { Pending, Active, Complete, Failed, Skipped }
+
+private data class CardModel(
+    val property: AdbFix.Property,
+    val phase: RowPhase,
+    val check: AdbFix.PropCheck?,
+    val verifyActive: Boolean,
+    val verifyPending: Boolean,
+)
 
 @Composable
 fun ConfigPane(
@@ -95,6 +101,38 @@ fun ConfigPane(
         verifying -> FlowStage.Verify
         else -> FlowStage.Config
     }
+    val cards = AdbFix.CONFIG_PROPERTIES.mapIndexed { index, property ->
+        val check = checks[property.name]
+        val isRetrying = attempting && index in retryIndices
+        val item = if (isRetrying) results.getOrNull(index) else null
+        val phase = when {
+            checking -> RowPhase.Checking
+            isRetrying -> when {
+                activeIndex == index -> RowPhase.Running
+                item == null -> RowPhase.Pending
+                property.name in verifiedNames -> {
+                    if (check?.passed == true) RowPhase.Ok else RowPhase.Abnormal
+                }
+                item.status == AdbFix.PropertyStatus.Success -> RowPhase.Written
+                item.status == AdbFix.PropertyStatus.Timeout -> RowPhase.Timeout
+                item.status == AdbFix.PropertyStatus.Skipped -> RowPhase.Skipped
+                else -> RowPhase.Failed
+            }
+            check?.passed == true -> RowPhase.Ok
+            else -> RowPhase.Abnormal
+        }
+        val verifyActive = attempting && verifying && activeReadback == property.name
+        val verifyPending = attempting && verifying && isRetrying &&
+            !verifyActive && property.name !in verifiedNames
+        val showCheck = !isRetrying || property.name in verifiedNames
+        CardModel(
+            property = property,
+            phase = phase,
+            check = check.takeIf { showCheck },
+            verifyActive = verifyActive,
+            verifyPending = verifyPending,
+        )
+    }
 
     Surface(
         modifier = modifier,
@@ -104,7 +142,12 @@ fun ConfigPane(
     ) {
         Column(
             modifier = (if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
-                .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 12.dp),
+                .padding(
+                    start = if (compact) 20.dp else 30.dp,
+                    end = if (compact) 20.dp else 30.dp,
+                    top = if (compact) 16.dp else 24.dp,
+                    bottom = if (compact) 16.dp else 24.dp,
+                ),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(40.dp),
@@ -148,55 +191,35 @@ fun ConfigPane(
                     Spacer(Modifier.width(42.dp))
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
+            if (compact) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    cards.forEach { card ->
+                        ConfigCard(
+                            model = card,
+                            modifier = Modifier.fillMaxWidth().height(190.dp),
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(248.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    cards.forEach { card ->
+                        ConfigCard(
+                            model = card,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(if (compact) 16.dp else 20.dp))
             StageRail(
                 stage = stage,
                 portChecked = portChecked,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(if (compact) 140.dp else 188.dp),
             )
-            Spacer(Modifier.height(8.dp))
-            val listModifier = if (compact) {
-                Modifier.fillMaxWidth()
-            } else {
-                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-            }
-            Column(modifier = listModifier) {
-                AdbFix.CONFIG_PROPERTIES.forEachIndexed { index, property ->
-                    val check = checks[property.name]
-                    val isRetrying = attempting && index in retryIndices
-                    val item = if (isRetrying) results.getOrNull(index) else null
-                    val phase = when {
-                        checking -> RowPhase.Checking
-                        isRetrying -> when {
-                            activeIndex == index -> RowPhase.Running
-                            item == null -> RowPhase.Pending
-                            property.name in verifiedNames -> {
-                                if (check?.passed == true) RowPhase.Ok else RowPhase.Abnormal
-                            }
-                            item.status == AdbFix.PropertyStatus.Success -> RowPhase.Written
-                            item.status == AdbFix.PropertyStatus.Timeout -> RowPhase.Timeout
-                            item.status == AdbFix.PropertyStatus.Skipped -> RowPhase.Skipped
-                            else -> RowPhase.Failed
-                        }
-                        check?.passed == true -> RowPhase.Ok
-                        else -> RowPhase.Abnormal
-                    }
-                    val verifyActive = attempting && verifying && activeReadback == property.name
-                    val verifyPending = attempting && verifying && isRetrying &&
-                        !verifyActive && property.name !in verifiedNames
-                    val showCheck = !isRetrying || property.name in verifiedNames
-                    ConfigRow(
-                        property = property,
-                        phase = phase,
-                        check = check.takeIf { showCheck },
-                        verifyActive = verifyActive,
-                        verifyPending = verifyPending,
-                        showTopLine = index > 0,
-                        showBottomLine = index < AdbFix.CONFIG_PROPERTIES.lastIndex,
-                        modifier = Modifier.fillMaxWidth().height(70.dp),
-                    )
-                }
-            }
         }
     }
 }
@@ -231,11 +254,11 @@ private fun StageRail(
     }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(26.dp),
         color = scheme.surfaceContainerLow,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StageNode(
@@ -315,11 +338,11 @@ private fun StageRail(
 
 @Composable
 private fun StageConnector(color: Color, modifier: Modifier = Modifier) {
-    // 整行已垂直居中，连接线与节点圆、文字块共用同一水平中线。
+    // 连接线与节点圆、文字块共用水平中线。
     Box(
         modifier = modifier
-            .width(34.dp)
-            .height(2.dp)
+            .width(58.dp)
+            .height(3.dp)
             .clip(CircleShape)
             .background(color),
     )
@@ -349,7 +372,7 @@ private fun StageNode(
         StagePhase.Skipped, StagePhase.Pending -> scheme.onSurfaceVariant
     }
     val nodeIcon = when (phase) {
-        StagePhase.Complete -> Icons.Outlined.CheckCircle
+        StagePhase.Complete -> Icons.Outlined.Check
         StagePhase.Failed -> Icons.Outlined.ErrorOutline
         StagePhase.Skipped -> Icons.Outlined.Block
         StagePhase.Active, StagePhase.Pending -> icon
@@ -360,18 +383,18 @@ private fun StageNode(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size(32.dp).clip(CircleShape).background(container),
+            modifier = Modifier.size(48.dp).clip(CircleShape).background(container),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(nodeIcon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
+            Icon(nodeIcon, contentDescription = null, tint = content, modifier = Modifier.size(26.dp))
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column {
             Text(
                 text = label,
-                fontSize = 16.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 21.sp,
+                lineHeight = 26.sp,
+                fontWeight = FontWeight.Bold,
                 color = if (phase == StagePhase.Active || phase == StagePhase.Complete) {
                     accent
                 } else {
@@ -379,11 +402,11 @@ private fun StageNode(
                 },
                 maxLines = 1,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = subtitle,
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
+                fontSize = 16.sp,
+                lineHeight = 21.sp,
                 color = if (phase == StagePhase.Active) accent else scheme.onSurfaceVariant,
                 maxLines = 1,
             )
@@ -392,18 +415,14 @@ private fun StageNode(
 }
 
 @Composable
-private fun ConfigRow(
-    property: AdbFix.Property,
-    phase: RowPhase,
-    check: AdbFix.PropCheck?,
-    verifyActive: Boolean,
-    verifyPending: Boolean,
-    showTopLine: Boolean,
-    showBottomLine: Boolean,
+private fun ConfigCard(
+    model: CardModel,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val verifyColor = verifyAccent()
+    val property = model.property
+    val phase = model.phase
     val accent: Color
     val icon: ImageVector
     val statusRes: Int
@@ -454,149 +473,174 @@ private fun ConfigRow(
             statusRes = R.string.prop_status_skipped
         }
     }
-    val circleColor = when (phase) {
-        RowPhase.Running -> scheme.primaryContainer
-        RowPhase.Ok, RowPhase.Written -> scheme.primaryContainer
+    val container = when (phase) {
+        RowPhase.Running, RowPhase.Ok, RowPhase.Written -> scheme.primaryContainer
         RowPhase.Abnormal, RowPhase.Failed -> scheme.errorContainer
         RowPhase.Timeout -> scheme.tertiaryContainer
         RowPhase.Checking, RowPhase.Pending, RowPhase.Skipped -> scheme.surfaceContainerHigh
+    }
+    val containerContent = when (phase) {
+        RowPhase.Running, RowPhase.Ok, RowPhase.Written -> scheme.onPrimaryContainer
+        RowPhase.Abnormal, RowPhase.Failed -> scheme.onErrorContainer
+        RowPhase.Timeout -> scheme.onTertiaryContainer
+        RowPhase.Checking, RowPhase.Pending, RowPhase.Skipped -> scheme.onSurfaceVariant
     }
     val iconTint = when (phase) {
         RowPhase.Checking, RowPhase.Pending, RowPhase.Skipped -> scheme.onSurfaceVariant
         else -> accent
     }
-    val railColor = scheme.outlineVariant.copy(alpha = 0.8f)
-
-    Row(
-        modifier = modifier.semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
+    val title = when (property.name) {
+        "persist.adb.local_init" -> stringResource(R.string.prop_title_local_init)
+        "service.adb.listen_addrs" -> stringResource(R.string.prop_title_listen_addrs)
+        else -> property.name
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(26.dp),
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
-        Box(
-            modifier = Modifier.width(42.dp).fillMaxHeight(),
-            contentAlignment = Alignment.Center,
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp),
         ) {
-            if (showTopLine) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .width(2.dp)
-                        .height(35.dp)
-                        .background(railColor),
+                    modifier = Modifier.size(44.dp).clip(CircleShape).background(container),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (phase == RowPhase.Running) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.2.dp,
+                            color = accent,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = title,
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-            }
-            if (showBottomLine) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .width(2.dp)
-                        .height(35.dp)
-                        .background(railColor),
-                )
-            }
-            Box(
-                modifier = Modifier.size(32.dp).clip(CircleShape).background(circleColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (phase == RowPhase.Running) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = scheme.primary,
+                Spacer(Modifier.width(10.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = container,
+                    contentColor = containerContent,
+                ) {
+                    Text(
+                        text = stringResource(statusRes),
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .widthIn(min = 64.dp)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                     )
-                } else {
-                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(19.dp))
                 }
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = property.name,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 18.sp,
-                lineHeight = 23.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 21.sp,
+                lineHeight = 26.sp,
+                fontWeight = FontWeight.Bold,
                 color = scheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
             )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.config_value_format, property.value),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = scheme.surfaceContainerHigh,
+            ) {
+                Text(
+                    text = stringResource(R.string.config_value_format, property.value),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier.fillMaxWidth().height(22.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                val check = model.check
+                when {
+                    model.verifyActive -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(15.dp),
+                            strokeWidth = 2.dp,
+                            color = verifyColor,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.prop_verify_running),
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = verifyColor,
+                            maxLines = 1,
+                        )
+                    }
+                    model.verifyPending -> Text(
+                        text = stringResource(R.string.prop_verify_pending),
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    check != null -> {
+                        val ok = check.passed
+                        val badgeColor = if (ok) scheme.primary else scheme.error
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                                contentDescription = null,
+                                tint = badgeColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (ok) {
+                                    stringResource(R.string.verify_readback_ok)
+                                } else if (check.actual.isEmpty()) {
+                                    stringResource(R.string.verify_readback_fail_empty)
+                                } else {
+                                    stringResource(R.string.verify_readback_fail, check.actual)
+                                },
+                                fontSize = 16.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
-        if (verifyActive) {
-            Spacer(Modifier.width(10.dp))
-            CircularProgressIndicator(
-                modifier = Modifier.size(15.dp),
-                strokeWidth = 2.dp,
-                color = verifyColor,
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = stringResource(R.string.prop_verify_running),
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = verifyColor,
-                maxLines = 1,
-            )
-        } else if (verifyPending) {
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = stringResource(R.string.prop_verify_pending),
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        } else if (check != null) {
-            val ok = check.passed
-            val badgeColor = if (ok) scheme.primary else scheme.error
-            Spacer(Modifier.width(10.dp))
-            Icon(
-                imageVector = if (ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
-                contentDescription = null,
-                tint = badgeColor,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(Modifier.width(3.dp))
-            Text(
-                text = if (ok) {
-                    stringResource(R.string.verify_readback_ok)
-                } else if (check.actual.isEmpty()) {
-                    stringResource(R.string.verify_readback_fail_empty)
-                } else {
-                    stringResource(R.string.verify_readback_fail, check.actual)
-                },
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = badgeColor,
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = stringResource(statusRes),
-            fontSize = 16.sp,
-            lineHeight = 22.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = accent,
-            maxLines = 1,
-            textAlign = TextAlign.End,
-            modifier = Modifier.widthIn(min = 44.dp),
-        )
     }
 }

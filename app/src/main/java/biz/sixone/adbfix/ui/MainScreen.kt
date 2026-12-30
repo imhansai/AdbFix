@@ -272,8 +272,8 @@ private fun MainContentFailurePreview() {
                     timestamp = "2026-12-24 16:49:30",
                     checks = AdbFix.CONFIG_PROPERTIES.mapIndexed { index, property ->
                         val actual = when (index) {
-                            1 -> "OFF"
-                            5 -> ""
+                            0 -> "true"
+                            1 -> "tcp:5554"
                             else -> property.value
                         }
                         AdbFix.PropCheck(property, actual)
